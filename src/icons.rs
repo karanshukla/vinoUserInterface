@@ -55,11 +55,13 @@ pub enum Icon {
     Motion,
     /// Thresholds and other tuning.
     Sliders,
+    /// Dismiss or close an overlay.
+    Close,
 }
 
 impl Icon {
     /// Every icon, in the order above.
-    pub const ALL: [Icon; 39] = [
+    pub const ALL: [Icon; 40] = [
         Icon::Search,
         Icon::Folder,
         Icon::Lock,
@@ -99,6 +101,7 @@ impl Icon {
         Icon::User,
         Icon::Motion,
         Icon::Sliders,
+        Icon::Close,
     ];
 
     /// The SVG path data, in a 24 × 24 box.
@@ -180,6 +183,7 @@ impl Icon {
             Icon::Sliders => {
                 "M4 6h8M16 6h4M14 4v4 M4 12h2M10 12h10M8 10v4 M4 18h10M18 18h2M16 16v4"
             }
+            Icon::Close => "M6 6L18 18M18 6L6 18",
         }
     }
 

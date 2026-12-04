@@ -68,6 +68,16 @@ pub struct Palette {
     pub error_tint: Color32,
     /// The hairline round an error banner.
     pub error_rule: Color32,
+    /// Floating snackbar/toast container: dark charcoal on light, near-white on dark.
+    pub inverse_surface: Color32,
+    /// Primary text and dismiss icon on `inverse_surface`.
+    pub inverse_text: Color32,
+    /// Action label on `inverse_surface`.
+    pub inverse_accent: Color32,
+    /// Warning icon on `inverse_surface`.
+    pub inverse_warn: Color32,
+    /// Error icon on `inverse_surface`.
+    pub inverse_error: Color32,
     /// The index's kinds, for share bars: text, documents, images, code.
     pub kinds: [Color32; 4],
 }
@@ -115,6 +125,11 @@ pub const DARK: Palette = Palette {
     error: rgb(0xf2877e),
     error_tint: rgba(0xf2877e, 26),
     error_rule: rgba(0xf2877e, 71),
+    inverse_surface: rgb(0xe8e9ec),
+    inverse_text: rgb(0x17181a),
+    inverse_accent: rgb(0x166f44),
+    inverse_warn: rgb(0x8a5300),
+    inverse_error: rgb(0xb3261e),
     kinds: [rgb(0x56cc78), rgb(0x6ea8fe), rgb(0xb38cf0), rgb(0x9a9ea6)],
 };
 
@@ -143,6 +158,11 @@ pub const LIGHT: Palette = Palette {
     error: rgb(0xb3261e),
     error_tint: rgba(0xb3261e, 20),
     error_rule: rgba(0xb3261e, 56),
+    inverse_surface: rgb(0x26282c),
+    inverse_text: rgb(0xf6f7f8),
+    inverse_accent: rgb(0x6fd496),
+    inverse_warn: rgb(0xf0b45e),
+    inverse_error: rgb(0xf2877e),
     kinds: [rgb(0x1f8a4c), rgb(0x2f6fdb), rgb(0x7b4fd0), rgb(0x6b6f77)],
 };
 
@@ -539,6 +559,24 @@ pub(crate) mod tests {
                 destructive >= 4.5,
                 "{theme:?}: destructive button text is {destructive:.2}:1"
             );
+        }
+    }
+
+    #[test]
+    fn inverse_surface_text_has_enough_contrast() {
+        for (theme, p, _) in installed() {
+            for (what, fg) in [
+                ("inverse text", p.inverse_text),
+                ("inverse accent", p.inverse_accent),
+                ("inverse warn", p.inverse_warn),
+                ("inverse error", p.inverse_error),
+            ] {
+                let ratio = contrast(fg, p.inverse_surface);
+                assert!(
+                    ratio >= 4.5,
+                    "{theme:?}: {what} on inverse_surface is {ratio:.2}:1"
+                );
+            }
         }
     }
 

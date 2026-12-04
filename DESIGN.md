@@ -199,6 +199,7 @@ palette with `theme::palette(ctx)`.
 | `tint` | Selected row, active navigation item, or active filter chip |
 | `warn`, `warn_tint`, `warn_rule` | Warnings requiring user attention |
 | `error`, `error_tint`, `error_rule` | Errors and failures |
+| `inverse_surface`, `inverse_text`, `inverse_accent`, `inverse_warn`, `inverse_error` | Floating Material 3 snackbar/toast overlays (dark on light, light on dark) |
 | `kinds` | Four data series for share bars only |
 
 Colour usage rules:
@@ -225,9 +226,10 @@ Colour usage rules:
   are reserved for format identification on ink tiles. Each accent meets 3:1
   contrast against ink (`cargo test contrast`), and every format also has a
   distinct icon shape so colour is not the sole indicator.
-- **Limit shadows to menus and popups.** Keep all other surfaces flat with
-  hairline dividers rather than boxed cards, gradients, glows, or translucent
-  panels. The only gradient is `fade_below` to indicate scrollable content.
+- **Limit shadows to menus, popups, and floating toasts.** Keep all other
+  surfaces flat with hairline dividers rather than boxed cards, gradients,
+  glows, or translucent panels. The only gradient is `fade_below` to indicate
+  scrollable content.
 
 ### Typography
 
@@ -261,11 +263,12 @@ automatically.
 | Navigation item | 34 px tall |
 | Icon | 16 px inline with text, 18 to 20 px standalone |
 | Row vertical padding | 12 px above and below (0 px horizontal, flush on column edges; 12 px horizontal when tinted) |
-| Banner and notice padding | 15 px left (past 3 px accent bar), 12 px right, 10 px vertical |
+| Banner padding | 15 px left (past 3 px accent bar), 12 px right, 10 px vertical |
+| Floating toast | Bottom-centre, 20 px from bottom edge, max 520 px wide, 10 px corner radius, inverse surface with popup shadow |
 | Tag padding | 6 px horizontal, 16 px tall |
 | Sidebar | 10 px horizontal margin; nav icon centred at 18 px, text at 36 px; 24 px logo |
 | Default item spacing | 8 px |
-| Corner radius | 8 px for controls (morphs to 5 px on press); 2 px inner corners on split buttons and connected button groups; 14 px pill to 7 px squircle on active `toggle_chip`; 6 px on trailing corners of banners; 10 px for menus and search fields |
+| Corner radius | 8 px for controls (morphs to 5 px on press); 2 px inner corners on split buttons and connected button groups; 14 px pill to 7 px squircle on active `toggle_chip`; 6 px on trailing corners of banners; 10 px for menus, search fields, and floating toasts |
 
 Use spacing values from the scale `2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 28`,
 defaulting to `8` unless another step is needed.
@@ -296,9 +299,9 @@ around it to meet WCAG 2.5.8 (verified by `tests/a11y.rs`).
 | Static metadata label (Beta, PDF) | `tag` (grey unless actionable) | `chip` or amber "Beta" tag |
 | File entry in a list | `file_tile::file` at 30 px (`logo::whisper` for vinoWhisper sessions) | Generic document icon for every format |
 | Keyboard shortcut display | `keys("Meta+Alt+D")` | Plain text |
-| Page-level actionable condition | `banner` with a remediation button | Modal dialog |
-| Page-level informational note | `banner` with `Tone::Info` | Warning banner |
-| Immediate failure message | `notice` | Modal dialog |
+| Persistent page-level condition | `banner` with a remediation button | Modal dialog or toast |
+| Persistent page-level informational note | `banner` with `Tone::Info` | Warning banner |
+| Transient feedback (`"Saved."`, export result, immediate failure) | `toast` / `toast_action` (M3 inverse-surface floating snackbar; Info auto-dismisses after 4 s, Warn/Error and actionable toasts stay open with a Dismiss button) | Inline banner that shifts layout, or modal dialog |
 | In-context secondary detail or preview | `hover_card` / `hover_card_text` | Navigating to a separate page or modal |
 | Numeric range setting | `slider` inside a `Row` (with `named`) | Raw `egui::Slider` with custom width |
 | Copy-to-clipboard action | `copy_button` (auto-resets after `"Copied"`) | Manual clipboard state per app |
@@ -311,8 +314,8 @@ around it to meet WCAG 2.5.8 (verified by `tests/a11y.rs`).
   accessible names), sidebar navigation items, standard UI actions (close, more,
   back, search), and file tiles in lists. Avoid placing decorative icons in
   front of headings or labels that already explain themselves. Warning and error
-  banners include an icon so status is not conveyed by colour alone; info
-  banners omit icons.
+  banners and toasts include an icon so status is not conveyed by colour alone;
+  info banners and toasts omit icons.
 - **Show actionable counts only.** Display counts where they help the user act
   (such as on filter chips), and avoid decorative badges or counters.
 
@@ -341,8 +344,8 @@ list.
   vertically, it preserves that visual order so controls do not swap positions
   as the window resizes.
 - Tinted rows (such as inline destructive confirmations) add a 3 px semantic
-  left accent bar and 12 px horizontal padding. `banner` and `notice` use the
-  same 3 px edge-anchored strip pattern without 4-sided card borders.
+  left accent bar and 12 px horizontal padding. Persistent `banner` strips use
+  the same 3 px edge-anchored strip pattern without 4-sided card borders.
 
 ### Sidebar and narrow header
 
