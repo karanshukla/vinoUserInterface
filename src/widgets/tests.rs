@@ -794,3 +794,79 @@ fn a_button_group_wraps_when_narrow() {
         "stays inside narrow window"
     );
 }
+
+#[test]
+fn an_info_toast_floats_at_the_bottom_without_a_dismiss_button() {
+    let mut h = Harness::builder().with_size((480.0, 320.0)).build_ui_state(
+        |ui, (styled, shown): &mut (bool, bool)| {
+            if styling_first_frame(ui, styled) {
+                return;
+            }
+            title(ui, "Security");
+            if *shown && toast(ui.ctx(), Tone::Info, "Saved.") {
+                *shown = false;
+            }
+        },
+        (false, true),
+    );
+    h.run_steps(4);
+    let heading = h.get_by_label("Security").rect();
+    let label = h.get_by_label("Saved.").rect();
+    assert!(
+        label.min.y > heading.max.y + 100.0,
+        "toast {label:?} should float near the bottom, not inline below {heading:?}"
+    );
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Dismiss").is_none(),
+        "info toasts auto-dismiss without a Dismiss button"
+    );
+}
+
+#[test]
+fn an_error_toast_persists_until_dismissed() {
+    let mut h = Harness::builder().with_size((480.0, 320.0)).build_ui_state(
+        |ui, (styled, shown): &mut (bool, bool)| {
+            if styling_first_frame(ui, styled) {
+                return;
+            }
+            if *shown && toast(ui.ctx(), Tone::Error, "Could not save.") {
+                *shown = false;
+            }
+        },
+        (false, true),
+    );
+    h.run_steps(4);
+    h.get_by_label("Could not save.");
+    h.get_by_role_and_label(Role::Button, "Dismiss").click();
+    h.run_steps(2);
+    assert!(!h.state().1, "clicking Dismiss clears the error toast");
+}
+
+#[test]
+fn a_toast_action_reports_action_and_dismiss() {
+    let mut h = Harness::builder().with_size((480.0, 320.0)).build_ui_state(
+        |ui, (styled, acted, dismissed): &mut (bool, bool, bool)| {
+            if styling_first_frame(ui, styled) {
+                return;
+            }
+            if !*dismissed {
+                match toast_action(ui.ctx(), Tone::Info, "Exported to ~/out.md.", "Open") {
+                    ToastOutcome::Open => {}
+                    ToastOutcome::Action => *acted = true,
+                    ToastOutcome::Dismissed => *dismissed = true,
+                }
+            }
+        },
+        (false, false, false),
+    );
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Open").click();
+    h.run_steps(2);
+    assert!(h.state().1, "action button reports ToastOutcome::Action");
+    h.get_by_role_and_label(Role::Button, "Dismiss").click();
+    h.run_steps(2);
+    assert!(
+        h.state().2,
+        "dismiss button reports ToastOutcome::Dismissed"
+    );
+}

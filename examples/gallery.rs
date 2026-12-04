@@ -475,9 +475,8 @@ fn notices_and_art(ui: &mut Ui) {
         "Indexing pauses on battery below 20 %.",
         |_| {},
     );
-    ui.add_space(8.0);
-    widgets::notice(
-        ui,
+    widgets::toast(
+        ui.ctx(),
         Tone::Error,
         "Could not open the index because the disk is full.",
     );
