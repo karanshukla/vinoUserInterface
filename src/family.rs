@@ -60,7 +60,7 @@ impl App {
             App::AuthFace => "Unlock with your face",
             App::OpenEffects => "Webcam effects for video calls",
             App::Pop => "AI actions for selected text",
-            App::Speak => "Local text-to-speech",
+            App::Speak => "Local AI audio tooling",
             App::Search => "Search local files by meaning",
             App::Watch => "Monitor NPU and OpenVINO usage",
         }
