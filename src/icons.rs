@@ -57,11 +57,23 @@ pub enum Icon {
     Sliders,
     /// Dismiss or close an overlay.
     Close,
+    /// Pause playback: two vertical bars.
+    Pause,
+    /// Musical notes: transcription, MIDI, or music tooling.
+    Music,
+    /// Muted speaker: mute toggles.
+    VolumeOff,
+    /// Headphones: solo listening or audio monitoring.
+    Headphones,
+    /// Audio waveform bars: stems, clips, or timeline.
+    Waveform,
+    /// Copy text or tablature to the clipboard.
+    Copy,
 }
 
 impl Icon {
     /// Every icon, in the order above.
-    pub const ALL: [Icon; 40] = [
+    pub const ALL: [Icon; 46] = [
         Icon::Search,
         Icon::Folder,
         Icon::Lock,
@@ -102,6 +114,12 @@ impl Icon {
         Icon::Motion,
         Icon::Sliders,
         Icon::Close,
+        Icon::Pause,
+        Icon::Music,
+        Icon::VolumeOff,
+        Icon::Headphones,
+        Icon::Waveform,
+        Icon::Copy,
     ];
 
     /// The SVG path data, in a 24 × 24 box.
@@ -184,6 +202,16 @@ impl Icon {
                 "M4 6h8M16 6h4M14 4v4 M4 12h2M10 12h10M8 10v4 M4 18h10M18 18h2M16 16v4"
             }
             Icon::Close => "M6 6L18 18M18 6L6 18",
+            Icon::Pause => "M6 5h4v14H6z M14 5h4v14h-4z",
+            Icon::Music => {
+                "M9 18V5l12-2v13 M6 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M15 16a3 3 0 1 0 6 0a3 3 0 1 0-6 0"
+            }
+            Icon::VolumeOff => "M11 5 6 9H3v6h3l5 4z M16 9l5 6 M21 9l-5 6",
+            Icon::Headphones => {
+                "M4 18v-5a8 8 0 0 1 16 0v5 M4 14h2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H4z M18 14h2v6h-2a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2z"
+            }
+            Icon::Waveform => "M4 10v4 M8 7v10 M12 4v16 M16 7v10 M20 10v4",
+            Icon::Copy => "M9 9h11v11H9z M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1",
         }
     }
 
