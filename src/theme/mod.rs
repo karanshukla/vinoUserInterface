@@ -285,7 +285,7 @@ fn visuals(p: &Palette, base: Visuals) -> Visuals {
     popups(&mut v, p);
     v.extreme_bg_color = p.field;
     v.faint_bg_color = p.field;
-    v.code_bg_color = p.field;
+    v.code.bg_color = p.field;
     v.hyperlink_color = p.accent;
     v.warn_fg_color = p.warn;
     v.error_fg_color = p.error;
