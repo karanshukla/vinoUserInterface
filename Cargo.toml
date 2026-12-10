@@ -1,6 +1,6 @@
 [package]
 name = "vino-user-interface"
-version = "0.6.3"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT AND OFL-1.1 AND Apache-2.0"
@@ -16,10 +16,21 @@ include = ["/src", "/assets/fonts", "/README.md", "/LICENSE"]
 default = ["egui"]
 # Everything but `family` and `tray`. The trays turn it off: they link no egui.
 egui = ["dep:egui", "dep:svgtypes"]
+# The apps' eframe and egui_kittest, re-exported so an app names no egui
+# version of its own: a vino-ui bump moves the whole egui stack at once.
+eframe = ["egui", "dep:eframe"]
+eframe-clipboard = ["eframe", "eframe/clipboard"]
+eframe-persistence = ["eframe", "eframe/persistence"]
+eframe-x11 = ["eframe", "eframe/x11"]
+kittest = ["egui", "dep:egui_kittest"]
+kittest-snapshot = ["kittest", "egui_kittest/snapshot"]
+kittest-wgpu = ["kittest", "egui_kittest/wgpu"]
 
-# The apps bring eframe. default_fonts stays on for the glyphs the bundled
-# Latin subsets lack.
+# default_fonts stays on for the glyphs the bundled Latin subsets lack.
 [dependencies]
+# What every app builds eframe with; the eframe-* features add the rest.
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland"], optional = true }
+egui_kittest = { version = "0.38", default-features = false, optional = true }
 egui = { version = "0.38", default-features = false, features = ["default_fonts"], optional = true }
 # Reads GitHub's answer in update.rs, so the trays link it too.
 serde_json = "1"

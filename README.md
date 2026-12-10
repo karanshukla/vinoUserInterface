@@ -13,7 +13,7 @@ Layouts target laptop displays and half-screen tiled windows. When a window narr
 
 ## Requirements
 
-- Rust 1.95+ and egui 0.38 (applications bring their own `eframe` dependency).
+- Rust 1.95+ and egui 0.38 (the `eframe` feature re-exports a matching `eframe`).
 - `busctl` or `gdbus` on `PATH` for desktop light/dark, text-scale, and reduced-motion detection (falls back to egui defaults at 1x scale).
 - `curl`, used only when clicking **Check for updates** on the About page.
 
@@ -21,14 +21,18 @@ Layouts target laptop displays and half-screen tiled windows. When a window narr
 
 ```toml
 [dependencies]
-vino-user-interface = "0.6"
-eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland"] }
+vino-user-interface = { version = "0.7", features = ["eframe"] }
+
+[dev-dependencies]
+vino-user-interface = { version = "0.7", features = ["kittest"] }
 ```
+
+Use the re-exported `vino_user_interface::eframe` and `vino_user_interface::egui_kittest` so your app stays on one matching egui stack. Optional features `eframe-clipboard`, `eframe-persistence`, `eframe-x11`, `kittest-snapshot`, and `kittest-wgpu` enable the corresponding upstream features.
 
 Tray processes without an egui dependency can set `default-features = false` to keep only `family`, `tray`, and `update`.
 
 ```rust
-use eframe::egui;
+use vino_user_interface::eframe::{self, egui};
 use vino_user_interface::{Button, ChipKind, Row, Tone, a11y, theme, widgets};
 
 #[derive(Default)]
