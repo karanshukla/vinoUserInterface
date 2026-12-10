@@ -6,6 +6,14 @@ exclude-dev = true
 
 [advisories]
 yanked = "deny"
+ignore = [
+    # zbus_names, zvariant, zvariant_derive: merged into zbus 6, so the
+    # standalone crates are flagged unmaintained. Reached only through the
+    # eframe feature (accesskit_unix -> zbus 5); the apps ignore them too.
+    { id = "RUSTSEC-2026-0370", reason = "merged into zbus 6; pulled in by eframe's accesskit_unix" },
+    { id = "RUSTSEC-2026-0371", reason = "merged into zbus 6; pulled in by eframe's accesskit_unix" },
+    { id = "RUSTSEC-2026-0372", reason = "merged into zbus 6; pulled in by eframe's accesskit_unix" },
+]
 
 [licenses]
 # OFL-1.1 and Ubuntu-font-1.0 cover the fonts: Inter and JetBrains Mono
