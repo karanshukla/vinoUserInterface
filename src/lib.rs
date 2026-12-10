@@ -40,6 +40,10 @@
 
 #[cfg(feature = "egui")]
 pub use egui;
+#[cfg(feature = "eframe")]
+pub use eframe;
+#[cfg(feature = "kittest")]
+pub use egui_kittest;
 
 pub mod family;
 pub mod tray;

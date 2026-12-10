@@ -18,8 +18,8 @@ so setting rows keep their horizontal layout:
 
 ## Requirements
 
-- Rust 1.95 and egui 0.37 (each application provides its own `eframe`
-  dependency).
+- Rust 1.95 and egui 0.38 (the `eframe` feature re-exports a matching
+  `eframe`).
 - `busctl` or `gdbus` on `PATH` to read the desktop's light/dark preference,
   text scale, and reduced-motion setting. Without them, the crate uses egui's
   default theme at 1x scale.
@@ -30,9 +30,18 @@ so setting rows keep their horizontal layout:
 
 ```toml
 [dependencies]
-vino-user-interface = "0.6"
-eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland"] }
+vino-user-interface = { version = "0.7", features = ["eframe"] }
+
+[dev-dependencies]
+vino-user-interface = { version = "0.7", features = ["kittest"] }
 ```
+
+Take eframe and egui_kittest from the crate (`vino_user_interface::eframe`,
+`vino_user_interface::egui_kittest`) rather than depending on them directly:
+the app then names no egui version of its own, and a vino-user-interface
+bump moves the whole egui stack at once. `eframe-clipboard`,
+`eframe-persistence`, `eframe-x11`, `kittest-snapshot` and `kittest-wgpu`
+turn on the matching eframe and egui_kittest features.
 
 System tray processes that do not link egui can set `default-features = false`
 to include only `family`, `tray`, and `update`.
@@ -41,7 +50,7 @@ Example settings page with a row group, a warning banner, and a live status
 indicator:
 
 ```rust
-use eframe::egui;
+use vino_user_interface::eframe::{self, egui};
 use vino_user_interface::{Button, ChipKind, Row, Tone, a11y, theme, widgets};
 
 #[derive(Default)]
