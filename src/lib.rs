@@ -38,10 +38,10 @@
 
 #![forbid(unsafe_code)]
 
-#[cfg(feature = "egui")]
-pub use egui;
 #[cfg(feature = "eframe")]
 pub use eframe;
+#[cfg(feature = "egui")]
+pub use egui;
 #[cfg(feature = "kittest")]
 pub use egui_kittest;
 
