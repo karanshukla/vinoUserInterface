@@ -25,6 +25,8 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      # The eframe and egui_kittest re-exports, with every feature the apps turn on.
+      - run: cargo clippy --locked --all-features --all-targets -- -D warnings
       # What the trays build: family and tray, no egui.
       - run: cargo clippy --locked --no-default-features --all-targets -- -D warnings
       - run: cargo test --locked --no-default-features --lib
