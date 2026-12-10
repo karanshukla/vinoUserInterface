@@ -1,30 +1,21 @@
 # vinoUserInterface
 
-Shared egui theme and widget library for the [vinoPilot](https://vinopilot.ca/)
-desktop apps. It provides a consistent look across apps using Inter, flat
-surfaces separated by hairlines, and the ink-and-green palette from
-vinopilot.ca's `site.css`.
+Shared egui theme and widget library for [vinoPilot](https://vinopilot.ca/) desktop apps, using Inter, flat hairline-separated surfaces, and the ink-and-green palette from vinopilot.ca.
 
 <p align="center">
   <img src="docs/images/settings-dark.png" width="49%" alt="Settings page in the dark theme showing a sidebar, a group of rows with switches and a text field, and an index statistics strip">
   <img src="docs/images/settings-light.png" width="49%" alt="Models page in the light theme showing a warning banner with a Download button, a segmented control, a combo box, and a progress bar">
 </p>
 
-Layouts are designed for laptop displays, including half-screen tiled windows.
-When a window is snapped next to another app, the sidebar switches to top tabs
-so setting rows keep their horizontal layout:
+Layouts target laptop displays and half-screen tiled windows. When a window narrows, the sidebar switches to top tabs so rows keep their horizontal layout:
 
-![Two windows side by side on a 1366 x 768 screen](docs/images/side-by-side.png)
+![Two windows side by side](docs/images/side-by-side.png)
 
 ## Requirements
 
-- Rust 1.95 and egui 0.38 (the `eframe` feature re-exports a matching
-  `eframe`).
-- `busctl` or `gdbus` on `PATH` to read the desktop's light/dark preference,
-  text scale, and reduced-motion setting. Without them, the crate uses egui's
-  default theme at 1x scale.
-- `curl`, used only when the user clicks **Check for updates** on the About
-  page.
+- Rust 1.95+ and egui 0.38 (the `eframe` feature re-exports a matching `eframe`).
+- `busctl` or `gdbus` on `PATH` for desktop light/dark, text-scale, and reduced-motion detection (falls back to egui defaults at 1x scale).
+- `curl`, used only when clicking **Check for updates** on the About page.
 
 ## Quick start
 
@@ -36,18 +27,9 @@ vino-user-interface = { version = "0.7", features = ["eframe"] }
 vino-user-interface = { version = "0.7", features = ["kittest"] }
 ```
 
-Take eframe and egui_kittest from the crate (`vino_user_interface::eframe`,
-`vino_user_interface::egui_kittest`) rather than depending on them directly:
-the app then names no egui version of its own, and a vino-user-interface
-bump moves the whole egui stack at once. `eframe-clipboard`,
-`eframe-persistence`, `eframe-x11`, `kittest-snapshot` and `kittest-wgpu`
-turn on the matching eframe and egui_kittest features.
+Use the re-exported `vino_user_interface::eframe` and `vino_user_interface::egui_kittest` so your app stays on one matching egui stack. Optional features `eframe-clipboard`, `eframe-persistence`, `eframe-x11`, `kittest-snapshot`, and `kittest-wgpu` enable the corresponding upstream features.
 
-System tray processes that do not link egui can set `default-features = false`
-to include only `family`, `tray`, and `update`.
-
-Example settings page with a row group, a warning banner, and a live status
-indicator:
+Tray processes without an egui dependency can set `default-features = false` to keep only `family`, `tray`, and `update`.
 
 ```rust
 use vino_user_interface::eframe::{self, egui};
@@ -78,7 +60,7 @@ impl eframe::App for Settings {
                             .show(ui, |ui, _| {
                                 widgets::switch(ui, &mut self.images, "Images");
                             });
-                        // `named` gives the field the row's title as its accessible name.
+                        // `named` sets the row's title as the field's accessible name.
                         Row::new("Folder").show(ui, |ui, named| {
                             named(ui.add(widgets::field(&mut self.folder, "~/Pictures", 180.0)));
                         });
@@ -102,7 +84,6 @@ fn main() -> eframe::Result {
             ..Default::default()
         },
         Box::new(|cc| {
-            // Install bundled fonts, colours, spacing, and desktop theme/motion preferences.
             theme::install(&cc.egui_ctx);
             Ok(Box::new(Settings::default()))
         }),
@@ -110,8 +91,7 @@ fn main() -> eframe::Result {
 }
 ```
 
-See [examples/gallery.rs](examples/gallery.rs) for a complete demo window. Run
-it and resize the window to see the responsive breakpoints:
+Run the widget gallery and resize the window to preview the breakpoints:
 
 ```sh
 cargo run --example gallery
@@ -121,15 +101,15 @@ cargo run --example gallery
 
 | Module | Contents |
 |---|---|
-| `theme` | Dark and light colour tokens, bundled fonts, egui visuals and spacing, and desktop preference detection |
-| `widgets` | Row groups, switches, buttons, status text, chips, tags, key caps, banners, navigation, page scroll areas, and layout constants |
-| `icons` | 16 px stroke icon set painted directly from SVG path data without an icon font |
-| `logo` | Vector app logos rendered at any size |
-| `file_tile` | File list tiles with a distinct shape and accent colour per file format |
-| `a11y` | Accessibility helpers for headings, tabs, list boxes, live regions, and screen-reader labels |
-| `window` | Client-side title bar and resize handles for windows rendered without desktop decorations |
+| `theme` | Dark/light colour tokens, bundled fonts, egui visuals, and desktop preference detection |
+| `widgets` | Row groups, switches, buttons, status text, chips, tags, key caps, banners, toasts, navigation, and layout helpers |
+| `icons` | Stroke icon set painted from SVG paths |
+| `logo` | Vector app logos |
+| `file_tile` | Format-specific file list tiles |
+| `a11y` | Accessibility helpers for headings, tabs, list boxes, live regions, and labels |
+| `window` | Client-side title bar and resize handles |
 | `about`, `update` | Shared About page and on-demand update checker/installer row |
-| `family`, `tray` | App catalog, website links, and standard symbolic icon names for tray menus (no egui dependency) |
+| `family`, `tray` | App catalog, website links, and symbolic tray icon names (no egui dependency) |
 
 <p align="center">
   <img src="docs/images/widgets-dark.png" width="49%" alt="All widgets in the dark theme: buttons, status text, filter chips, tags, key caps, banners, icons, logos, and file tiles">
@@ -138,11 +118,6 @@ cargo run --example gallery
 
 ## Documentation
 
-- [DESIGN.md](DESIGN.md): Layout rules, responsive breakpoints, design tokens,
-  component guidelines, motion, and UI copy conventions.
-- [docs/development.md](docs/development.md): Test invariants, source layout,
-  regenerating screenshots, and release steps.
-- [SECURITY.md](SECURITY.md): Network and system access, security controls, and
-  vulnerability reporting.
-- [The vino UI canvas](https://claude.ai/code/artifact/f79675d7-67e0-4a99-a84d-8a22d3b3a8f6):
-  Design boards this library implements.
+- [DESIGN.md](DESIGN.md): Layout rules, breakpoints, tokens, component selection, and copy conventions.
+- [docs/development.md](docs/development.md): Test invariants, source layout, screenshots, and releases.
+- [SECURITY.md](SECURITY.md): System access, security controls, and vulnerability reporting.
