@@ -69,11 +69,31 @@ pub enum Icon {
     Waveform,
     /// Copy text or tablature to the clipboard.
     Copy,
+    /// Clipboard history or paste actions.
+    Clipboard,
+    /// Delete or remove an item.
+    Trash,
+    /// Pin an item or snippet.
+    Pin,
+    /// Terminal or shell command.
+    Terminal,
+    /// Offline AI or smart actions.
+    Sparkles,
+    /// Content or app filters.
+    Filter,
+    /// Move item up.
+    ArrowUp,
+    /// Move item down.
+    ArrowDown,
+    /// Edit text, a snippet, or a recipe.
+    Edit,
+    /// Web search, URLs, or translation.
+    Globe,
 }
 
 impl Icon {
     /// Every icon, in the order above.
-    pub const ALL: [Icon; 46] = [
+    pub const ALL: [Icon; 56] = [
         Icon::Search,
         Icon::Folder,
         Icon::Lock,
@@ -120,6 +140,16 @@ impl Icon {
         Icon::Headphones,
         Icon::Waveform,
         Icon::Copy,
+        Icon::Clipboard,
+        Icon::Trash,
+        Icon::Pin,
+        Icon::Terminal,
+        Icon::Sparkles,
+        Icon::Filter,
+        Icon::ArrowUp,
+        Icon::ArrowDown,
+        Icon::Edit,
+        Icon::Globe,
     ];
 
     /// The SVG path data, in a 24 × 24 box.
@@ -212,6 +242,26 @@ impl Icon {
             }
             Icon::Waveform => "M4 10v4 M8 7v10 M12 4v16 M16 7v10 M20 10v4",
             Icon::Copy => "M9 9h11v11H9z M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1",
+            Icon::Clipboard => {
+                "M9 4h6v3H9z M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"
+            }
+            Icon::Trash => {
+                "M3 6h18 M8 6V4h8v2 M6 6v14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V6 M10 11v6 M14 11v6"
+            }
+            Icon::Pin => "M12 17v5 M9 4h6l1 7 2 2v2H6v-2l2-2z",
+            Icon::Terminal => {
+                "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M7 10l3 2.5-3 2.5 M12 15h5"
+            }
+            Icon::Sparkles => {
+                "M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z"
+            }
+            Icon::Filter => "M3 5h18l-7 8v6l-4-2v-4z",
+            Icon::ArrowUp => "M12 19V5 M6 11l6-6 6 6",
+            Icon::ArrowDown => "M12 5v14 M6 13l6 6 6-6",
+            Icon::Edit => "M16 4l4 4L8 20H4v-4z",
+            Icon::Globe => {
+                "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M3 12h18 M12 3a14 14 0 0 0 0 18 M12 3a14 14 0 0 1 0 18"
+            }
         }
     }
 
