@@ -89,11 +89,67 @@ pub enum Icon {
     Edit,
     /// Web search, URLs, or translation.
     Globe,
+    /// Cut selection (scissors).
+    Scissors,
+    /// Backspace / delete left.
+    Backspace,
+    /// Paste from clipboard.
+    Paste,
+    /// Enter / submit (return arrow).
+    ReturnKey,
+    /// Select all (dashed box).
+    SelectAll,
+    /// Bold text formatting.
+    Bold,
+    /// Italic text formatting.
+    Italic,
+    /// Underline text formatting.
+    Underline,
+    /// Strikethrough text formatting.
+    Strikethrough,
+    /// Left-aligned text / trim lines.
+    AlignLeft,
+    /// Bulleted list / summarize.
+    List,
+    /// Help or explain (question mark in circle).
+    Help,
+    /// Email / compose message.
+    Mail,
+    /// Map location pin.
+    MapPin,
+    /// Source code / HTML tags.
+    Code,
+    /// Documentation / dictionary book.
+    Book,
+    /// Software package / box.
+    Package,
+    /// QR code matrix.
+    QrCode,
+    /// Calculator.
+    Calculator,
+    /// Hash / count (`#`).
+    Hash,
+    /// Sort ascending.
+    SortAsc,
+    /// Flip horizontally / reverse.
+    FlipH,
+    /// Flip vertically / swap case.
+    FlipV,
+    /// Color / palette droplet.
+    Palette,
+    /// Zoom in / large type.
+    ZoomIn,
+    /// Translate languages.
+    Translate,
+    /// Curly braces / JSON.
+    Braces,
+    /// Chain link / URL.
+    Link,
 }
 
 impl Icon {
     /// Every icon, in the order above.
-    pub const ALL: [Icon; 56] = [
+    pub const ALL: [Icon; 84] = [
         Icon::Search,
         Icon::Folder,
         Icon::Lock,
@@ -150,6 +206,34 @@ impl Icon {
         Icon::ArrowDown,
         Icon::Edit,
         Icon::Globe,
+        Icon::Scissors,
+        Icon::Backspace,
+        Icon::Paste,
+        Icon::ReturnKey,
+        Icon::SelectAll,
+        Icon::Bold,
+        Icon::Italic,
+        Icon::Underline,
+        Icon::Strikethrough,
+        Icon::AlignLeft,
+        Icon::List,
+        Icon::Help,
+        Icon::Mail,
+        Icon::MapPin,
+        Icon::Code,
+        Icon::Book,
+        Icon::Package,
+        Icon::QrCode,
+        Icon::Calculator,
+        Icon::Hash,
+        Icon::SortAsc,
+        Icon::FlipH,
+        Icon::FlipV,
+        Icon::Palette,
+        Icon::ZoomIn,
+        Icon::Translate,
+        Icon::Braces,
+        Icon::Link,
     ];
 
     /// The SVG path data, in a 24 × 24 box.
@@ -261,6 +345,64 @@ impl Icon {
             Icon::Edit => "M16 4l4 4L8 20H4v-4z",
             Icon::Globe => {
                 "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M3 12h18 M12 3a14 14 0 0 0 0 18 M12 3a14 14 0 0 1 0 18"
+            }
+            Icon::Scissors => {
+                "M6 4a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5 M6 15a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5 M8.2 7.8L19 18 M8.2 16.2L19 6"
+            }
+            Icon::Backspace => {
+                "M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z M12 9.5l5 5 M17 9.5l-5 5"
+            }
+            Icon::Paste => {
+                "M9 3h6v3H9z M9 4H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h4 M15 4h3a2 2 0 0 1 2 2v4 M12 12h9v9h-9z"
+            }
+            Icon::ReturnKey => "M19 6v7a2 2 0 0 1-2 2H6 M10 11l-4 4 4 4",
+            Icon::SelectAll => {
+                "M4 7V5a1 1 0 0 1 1-1h2 M17 4h2a1 1 0 0 1 1 1v2 M20 17v2a1 1 0 0 1-1 1h-2 M7 20H5a1 1 0 0 1-1-1v-2 M8 9h8 M8 12h8 M8 15h5"
+            }
+            Icon::Bold => "M7 5h6a3.5 3.5 0 0 1 0 7H7z M7 12h7a3.5 3.5 0 0 1 0 7H7z",
+            Icon::Italic => "M10 5h8 M6 19h8 M14 5l-4 14",
+            Icon::Underline => "M7 5v7a5 5 0 0 0 10 0V5 M5 20h14",
+            Icon::Strikethrough => {
+                "M4 12h16 M16 7a4 3 0 0 0-8 0c0 2 2 3 4 3 M8 17a4 3 0 0 0 8 0c0-1-.5-1.8-1.5-2.3"
+            }
+            Icon::AlignLeft => "M4 6h16 M4 10h11 M4 14h16 M4 18h9",
+            Icon::List => "M8 6h12 M8 12h12 M8 18h12 M4 6h.01 M4 12h.01 M4 18h.01",
+            Icon::Help => {
+                "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M9.5 9.5a2.5 2.5 0 0 1 4.5 1.5c0 1.5-2 2-2 3 M12 17h.01"
+            }
+            Icon::Mail => "M3 6h18v12H3z M3 7l9 6 9-6",
+            Icon::MapPin => {
+                "M12 21c0 0-6.5-5.5-6.5-11a6.5 6.5 0 0 1 13 0c0 5.5-6.5 11-6.5 11z M12 8a2 2 0 1 0 0 4a2 2 0 1 0 0-4"
+            }
+            Icon::Code => "M8 7l-5 5 5 5 M16 7l5 5-5 5 M13.5 5l-3 14",
+            Icon::Book => {
+                "M4 5h6a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4z M20 5h-6a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h6z"
+            }
+            Icon::Package => {
+                "M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5L12 12l8-4.5 M12 12v9 M8 5.25l8 4.5"
+            }
+            Icon::QrCode => {
+                "M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h2v2h-2z M18 14h2v6h-6v-2"
+            }
+            Icon::Calculator => {
+                "M5 3h14v18H5z M8 7h8v3H8z M8 13h2 M12 13h2 M16 13h.01 M8 17h2 M12 17h2 M16 17h.01"
+            }
+            Icon::Hash => "M4 9h16 M4 15h16 M10 4L8 20 M16 4l-2 16",
+            Icon::SortAsc => "M4 6h9 M4 12h6 M4 18h4 M17 5v14 M13 9l4-4 4 4",
+            Icon::FlipH => "M12 3v18 M4 8l4 4-4 4z M20 8l-4 4 4 4z",
+            Icon::FlipV => "M3 12h18 M8 4l4 4 4-4z M8 20l4-4 4 4z",
+            Icon::Palette => {
+                "M12 3a9 9 0 0 0 0 18h1.5a2.5 2.5 0 0 0 0-5H13a1 1 0 0 1-1-1v-.5a2.5 2.5 0 0 1 2.5-2.5H17a4 4 0 0 0 0-8h-5z M7.5 10h.01 M10 7.5h.01 M14.5 7.5h.01"
+            }
+            Icon::ZoomIn => "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14 m9 16-3.5-3.5 M11 8v6 M8 11h6",
+            Icon::Translate => {
+                "M4 6h10 M9 4v2 M5 6c0 4 2.5 7 6 9 M12 6c-.5 3-2.5 6-6 8 M13 19l3.5-9 3.5 9 M14.2 16h4.6"
+            }
+            Icon::Braces => {
+                "M9 4H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h2 M15 4h2a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-2"
+            }
+            Icon::Link => {
+                "M10 14a4 4 0 0 1 0-5.7l2.8-2.8a4 4 0 1 1 5.7 5.7l-1.4 1.4 M14 10a4 4 0 0 1 0 5.7l-2.8 2.8a4 4 0 1 1-5.7-5.7l1.4-1.4"
             }
         }
     }
