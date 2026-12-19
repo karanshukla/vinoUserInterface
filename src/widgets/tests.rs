@@ -961,7 +961,6 @@ fn a_combo_box_resets_typeahead_after_a_pause() {
     h.get_by_role_and_label(Role::ComboBox, "Language").click();
     h.run();
 
-    h.input_mut().time = Some(1.0);
     h.event(egui::Event::Text("f".to_owned()));
     h.run();
     assert!(
@@ -969,7 +968,8 @@ fn a_combo_box_resets_typeahead_after_a_pause() {
             .is_focused()
     );
 
-    h.input_mut().time = Some(3.0);
+    let after_pause = h.ctx.input(|i| i.time) + 2.0;
+    h.input_mut().time = Some(after_pause);
     h.event(egui::Event::Text("g".to_owned()));
     h.run();
     assert!(h.get_by_role_and_label(Role::Button, "German").is_focused());
