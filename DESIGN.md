@@ -124,7 +124,7 @@ Interactive targets must be at least 24 x 24 px or adequately spaced per WCAG 2.
 | On/off setting | `switch` inside `Row` | Checkbox |
 | Few short mutually exclusive row options | `segmented` | Radio buttons or combo box |
 | Mutually exclusive filters or view modes | `button_group` | Multiple `toggle_chip`s or combo box |
-| Many or long options | `combo` | `segmented` |
+| Many or long options | `combo` (supports type-ahead search while open) | `segmented` |
 | Text input | `field` | |
 | Primary view action (at most one per view) | `Button::primary` | Multiple primary buttons |
 | Contextual recommended action | `Button::tonal` | Extra `Button::primary` buttons |
