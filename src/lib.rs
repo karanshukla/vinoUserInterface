@@ -78,5 +78,6 @@ pub use theme::{Palette, palette};
 pub use tray::MenuIcon;
 #[cfg(feature = "egui")]
 pub use widgets::{
-    Button, ButtonKind, ChipKind, Column, Row, SizeClass, SplitResponse, ToastOutcome, Tone,
+    Button, ButtonKind, ChipKind, Column, ComboBox, ComboUi, Row, SizeClass, SplitResponse,
+    ToastOutcome, Tone,
 };

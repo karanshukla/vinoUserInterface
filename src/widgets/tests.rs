@@ -870,3 +870,139 @@ fn a_toast_action_reports_action_and_dismiss() {
         "dismiss button reports ToastOutcome::Dismissed"
     );
 }
+
+const LANGUAGES: [&str; 7] = [
+    "Arabic", "English", "Finnish", "French", "German", "Spanish", "Swedish",
+];
+
+fn combo_harness() -> Harness<'static, (bool, &'static str)> {
+    Harness::builder().with_size((400.0, 360.0)).build_ui_state(
+        |ui, (styled, language): &mut (bool, &'static str)| {
+            if styling_first_frame(ui, styled) {
+                return;
+            }
+            group(ui, |ui| {
+                Row::new("Language").show(ui, |ui, named| {
+                    let picked =
+                        combo(ui, "language", (*language).to_owned(), 200.0).show_ui(ui, |ui| {
+                            for option in LANGUAGES {
+                                ui.selectable_value(language, option, option);
+                            }
+                        });
+                    named(picked.response);
+                });
+            });
+        },
+        (false, "English"),
+    )
+}
+
+#[test]
+fn a_combo_box_jumps_to_matching_items_as_you_type() {
+    let mut h = combo_harness();
+    h.run();
+    h.get_by_role_and_label(Role::ComboBox, "Language").click();
+    h.run();
+
+    h.event(egui::Event::Text("f".to_owned()));
+    h.run();
+    assert!(
+        h.get_by_role_and_label(Role::Button, "Finnish")
+            .is_focused()
+    );
+
+    h.event(egui::Event::Text("r".to_owned()));
+    h.run();
+    assert!(h.get_by_role_and_label(Role::Button, "French").is_focused());
+
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert_eq!(h.state().1, "French");
+    assert!(h.query_by_role_and_label(Role::Button, "French").is_none());
+}
+
+#[test]
+fn a_combo_box_cycles_matches_when_a_letter_is_repeated() {
+    let mut h = combo_harness();
+    h.run();
+    h.get_by_role_and_label(Role::ComboBox, "Language").click();
+    h.run();
+
+    h.event(egui::Event::Text("s".to_owned()));
+    h.run();
+    assert!(
+        h.get_by_role_and_label(Role::Button, "Spanish")
+            .is_focused()
+    );
+
+    h.event(egui::Event::Text("s".to_owned()));
+    h.run();
+    assert!(
+        h.get_by_role_and_label(Role::Button, "Swedish")
+            .is_focused()
+    );
+
+    h.event(egui::Event::Text("s".to_owned()));
+    h.run();
+    assert!(
+        h.get_by_role_and_label(Role::Button, "Spanish")
+            .is_focused()
+    );
+
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert_eq!(h.state().1, "Spanish");
+}
+
+#[test]
+fn a_combo_box_resets_typeahead_after_a_pause() {
+    let mut h = combo_harness();
+    h.run();
+    h.get_by_role_and_label(Role::ComboBox, "Language").click();
+    h.run();
+
+    h.event(egui::Event::Text("f".to_owned()));
+    h.run();
+    assert!(
+        h.get_by_role_and_label(Role::Button, "Finnish")
+            .is_focused()
+    );
+
+    let after_pause = h.ctx.input(|i| i.time) + 2.0;
+    h.input_mut().time = Some(after_pause);
+    h.event(egui::Event::Text("g".to_owned()));
+    h.run();
+    assert!(h.get_by_role_and_label(Role::Button, "German").is_focused());
+
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert_eq!(h.state().1, "German");
+}
+
+#[test]
+fn a_combo_box_handles_backspace_and_arrow_keys() {
+    let mut h = combo_harness();
+    h.run();
+    h.get_by_role_and_label(Role::ComboBox, "Language").click();
+    h.run();
+
+    h.event(egui::Event::Text("fz".to_owned()));
+    h.run();
+    h.key_press(egui::Key::Backspace);
+    h.run();
+    h.event(egui::Event::Text("r".to_owned()));
+    h.run();
+    assert!(h.get_by_role_and_label(Role::Button, "French").is_focused());
+
+    h.key_press(egui::Key::ArrowDown);
+    h.run();
+    assert!(h.get_by_role_and_label(Role::Button, "German").is_focused());
+
+    h.key_press(egui::Key::ArrowUp);
+    h.run();
+    assert!(h.get_by_role_and_label(Role::Button, "French").is_focused());
+
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert_eq!(h.state().1, "French");
+}
