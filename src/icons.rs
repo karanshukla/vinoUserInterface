@@ -145,11 +145,15 @@ pub enum Icon {
     Braces,
     /// Chain link / URL.
     Link,
+    /// Video camera / webcam.
+    Camera,
+    /// Sun / studio light / brightness.
+    Sun,
 }
 
 impl Icon {
     /// Every icon, in the order above.
-    pub const ALL: [Icon; 84] = [
+    pub const ALL: [Icon; 86] = [
         Icon::Search,
         Icon::Folder,
         Icon::Lock,
@@ -234,6 +238,8 @@ impl Icon {
         Icon::Translate,
         Icon::Braces,
         Icon::Link,
+        Icon::Camera,
+        Icon::Sun,
     ];
 
     /// The SVG path data, in a 24 × 24 box.
@@ -403,6 +409,12 @@ impl Icon {
             }
             Icon::Link => {
                 "M10 14a4 4 0 0 1 0-5.7l2.8-2.8a4 4 0 1 1 5.7 5.7l-1.4 1.4 M14 10a4 4 0 0 1 0 5.7l-2.8 2.8a4 4 0 1 1-5.7-5.7l1.4-1.4"
+            }
+            Icon::Camera => {
+                "M3 7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M17 10l4-2.5v9L17 14"
+            }
+            Icon::Sun => {
+                "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8 M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5.6 5.6l1.4 1.4 M17 17l1.4 1.4 M18.4 5.6L17 7 M7 17l-1.4 1.4"
             }
         }
     }
