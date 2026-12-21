@@ -2,13 +2,13 @@
 //! spinner.
 
 use egui::{
-    Align, Color32, FontId, Layout, Rect, Response, RichText, Role, Sense, Shape, Stroke,
-    StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    Align, Color32, FontId, Layout, Mesh, Painter, Pos2, Rect, Response, RichText, Role, Sense,
+    Shape, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 
 use super::{TAG_PAD, palette, small};
 use crate::a11y;
-use crate::theme::{self, Palette};
+use crate::theme::{self, Palette, Spring, shape};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChipKind {
@@ -91,7 +91,7 @@ pub fn tag(ui: &mut Ui, tone: Tone, text: &str) -> Response {
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        painter.rect_filled(rect, 5.0, fill);
+        painter.rect_filled(rect, shape::full(rect.height()), fill);
         painter.galley(rect.center() - galley.size() / 2.0, galley, color);
     }
     response
@@ -112,13 +112,13 @@ pub fn keycap(ui: &mut Ui, text: &str) -> Response {
         let painter = ui.painter();
         painter.rect(
             rect,
-            5.0,
+            7.0,
             p.field,
             Stroke::new(1.0_f32, p.rule_strong),
             StrokeKind::Inside,
         );
         painter.hline(
-            rect.left() + 1.0..=rect.right() - 1.0,
+            rect.left() + 5.0..=rect.right() - 5.0,
             rect.bottom() - 1.5,
             Stroke::new(1.0_f32, p.rule_strong),
         );
@@ -176,34 +176,80 @@ pub fn keys(ui: &mut Ui, trigger: &str) -> Response {
     response
 }
 
-/// A thin bar of progress, `width` wide, with a 2 px separation between the
-/// filled segment and the remaining track.
+const PROGRESS_HEIGHT: f32 = 10.0;
+const PROGRESS_LINE: f32 = 4.0;
+const WAVE_AMPLITUDE: f32 = 2.5;
+const WAVE_LENGTH: f32 = 22.0;
+/// Between what is done and what is left, clear of the round ends.
+const PROGRESS_GAP: f32 = 4.0;
+
+/// How tall the wave is at `done`: flat as it starts and as it ends, so
+/// neither end of the bar looks cut off (pinned by
+/// `widgets::status::tests::a_progress_wave_is_flat_at_both_ends`).
+fn wave_height(done: f32) -> f32 {
+    let rise = (done / 0.1).clamp(0.0, 1.0);
+    let fall = ((1.0 - done) / 0.05).clamp(0.0, 1.0);
+    WAVE_AMPLITUDE * rise.min(fall)
+}
+
+/// A bar of progress, `width` wide: a wave for what is done, a plain line and
+/// a dot for what is left. It moves only when `fraction` does, so a long
+/// download doesn't keep the GPU awake.
 pub fn progress(ui: &mut Ui, fraction: f32, width: f32) -> Response {
     let p = palette(ui);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 6.0), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(width, PROGRESS_HEIGHT), Sense::hover());
     a11y::decorative(ui, response.id);
-    if ui.is_rect_visible(rect) {
-        let clamped = fraction.clamp(0.0, 1.0);
-        let shown = theme::animate_value(ui.ctx(), response.id, clamped, theme::MOTION_SPATIAL)
-            .clamp(0.0, 1.0);
-        let painter = ui.painter();
-        let done_w = rect.width() * shown;
-        const GAP: f32 = 2.0;
-        if done_w <= 0.5 {
-            painter.rect_filled(rect, 3.0, p.pressed);
-        } else if done_w >= rect.width() - 0.5 {
-            painter.rect_filled(rect, 3.0, p.primary_fill);
-        } else {
-            let done = Rect::from_min_size(rect.min, vec2(done_w, rect.height()));
-            painter.rect_filled(done, 3.0, p.primary_fill);
-            let rest_left = (rect.left() + done_w + GAP).min(rect.right());
-            if rect.right() - rest_left > 1.0 {
-                let rest = Rect::from_min_max(pos2(rest_left, rect.top()), rect.right_bottom());
-                painter.rect_filled(rest, 3.0, p.pressed);
-            }
-        }
+    if !ui.is_rect_visible(rect) {
+        return response;
+    }
+    let shown = theme::spring(
+        ui.ctx(),
+        response.id,
+        fraction.clamp(0.0, 1.0),
+        Spring::SPATIAL,
+    )
+    .clamp(0.0, 1.0);
+    let painter = ui.painter();
+    let half = PROGRESS_LINE / 2.0;
+    let line = rect.shrink2(vec2(half, 0.0));
+    let y = rect.center().y;
+    let x = line.left() + line.width() * shown;
+    let started = shown > 0.005;
+    let rest = if started {
+        x + PROGRESS_LINE + PROGRESS_GAP
+    } else {
+        line.left()
+    };
+    if rest < line.right() {
+        round_line(
+            painter,
+            vec![pos2(rest, y), pos2(line.right(), y)],
+            PROGRESS_LINE,
+            p.pressed,
+        );
+        painter.circle_filled(pos2(line.right(), y), half, p.primary_fill);
+    }
+    if started {
+        let tall = wave_height(shown);
+        let steps = ((x - line.left()) / 1.5).ceil().max(1.0) as usize;
+        let points = (0..=steps)
+            .map(|i| {
+                let along = (x - line.left()) * i as f32 / steps as f32;
+                let turn = along / WAVE_LENGTH * std::f32::consts::TAU;
+                pos2(line.left() + along, y - turn.sin() * tall)
+            })
+            .collect();
+        round_line(painter, points, PROGRESS_LINE, p.primary_fill);
     }
     response
+}
+
+/// A line with round ends, which egui's own lines don't have.
+fn round_line(painter: &Painter, points: Vec<Pos2>, width: f32, color: Color32) {
+    for end in [points.first(), points.last()].into_iter().flatten() {
+        painter.circle_filled(*end, width / 2.0, color);
+    }
+    painter.add(Shape::line(points, Stroke::new(width, color)));
 }
 
 /// Shares of a whole as one bar: (fraction, colour) each, 2 px apart.
@@ -271,21 +317,114 @@ pub fn spinner_colored(ui: &mut Ui, size: f32, color: Color32) -> Response {
     response
 }
 
-fn paint_spinner(ui: &Ui, rect: Rect, color: Color32) {
-    let still = theme::still(ui.ctx());
-    let t = if still { 0.0 } else { ui.input(|i| i.time) };
-    let start = (t * 6.0) % std::f64::consts::TAU;
+pub(super) fn paint_spinner(ui: &Ui, rect: Rect, color: Color32) {
+    let start = turning_time(ui, 100) * 6.0 % std::f64::consts::TAU;
     let radius = rect.width() / 2.0 - 1.5;
-    let points: Vec<egui::Pos2> = (0..=16)
+    let points: Vec<Pos2> = (0..=16)
         .map(|i| {
             let a = start + i as f64 / 16.0 * std::f64::consts::PI * 1.5;
             rect.center() + vec2(a.cos() as f32, a.sin() as f32) * radius
         })
         .collect();
-    ui.painter()
-        .add(Shape::line(points, Stroke::new(2.0_f32, color)));
-    if !still {
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(100));
+    round_line(ui.painter(), points, 2.0, color);
+}
+
+/// The time an endless animation is at, asking for its next frame in
+/// `every_ms`; always 0, and no frame, when the desktop asks for less motion.
+fn turning_time(ui: &Ui, every_ms: u64) -> f64 {
+    if theme::still(ui.ctx()) {
+        return 0.0;
+    }
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(every_ms));
+    ui.input(|i| i.time)
+}
+
+/// The shapes [`loader`] turns through: how many lobes, and how deep, as a
+/// share of the radius.
+const LOADER_SHAPES: [(f32, f32); 5] = [
+    (10.0, 0.10),
+    (9.0, 0.06),
+    (5.0, 0.07),
+    (2.0, 0.17),
+    (4.0, 0.12),
+];
+/// Seconds each shape holds the stage, and how much of that it takes to
+/// become the next.
+const LOADER_STEP: f64 = 0.65;
+const LOADER_MORPH: f64 = 0.6;
+const LOADER_POINTS: usize = 96;
+
+/// How far out the loader's edge is at `angle`, `t` seconds in, as a share of
+/// its radius (pinned by `widgets::status::tests::a_loader_stays_inside_its_box`).
+fn loader_edge(angle: f32, t: f64) -> f32 {
+    let step = t / LOADER_STEP;
+    let now = step.floor();
+    let along = ((step - now) / LOADER_MORPH).clamp(0.0, 1.0) as f32;
+    let along = along * along * (3.0 - 2.0 * along);
+    let shape = |i: f64| {
+        let (lobes, depth) = LOADER_SHAPES[i as usize % LOADER_SHAPES.len()];
+        1.0 - depth + depth * (lobes * angle).cos()
+    };
+    shape(now) * (1.0 - along) + shape(now + 1.0) * along
+}
+
+/// A larger wait than a [`spinner`]: a shape, `size` across, that turns from
+/// one form into the next. For a view that has nothing to show yet, such as a
+/// preview before its first frame, above the words that say what it waits
+/// for. Still, and one shape, when the desktop asks for less motion.
+pub fn loader(ui: &mut Ui, size: f32) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+    a11y::decorative(ui, response.id);
+    if !ui.is_rect_visible(rect) {
+        return response;
+    }
+    let color = palette(ui).primary_fill;
+    let t = turning_time(ui, 33);
+    let turn = (t * 1.4 % std::f64::consts::TAU) as f32;
+    let radius = size / 2.0 - 0.5;
+    let edge: Vec<Pos2> = (0..LOADER_POINTS)
+        .map(|i| {
+            let a = i as f32 / LOADER_POINTS as f32 * std::f32::consts::TAU;
+            let (sin, cos) = (a + turn).sin_cos();
+            rect.center() + vec2(cos, sin) * radius * loader_edge(a, t)
+        })
+        .collect();
+    let mut fan = Mesh::default();
+    fan.colored_vertex(rect.center(), color);
+    for point in &edge {
+        fan.colored_vertex(*point, color);
+    }
+    for i in 0..LOADER_POINTS as u32 {
+        fan.add_triangle(0, 1 + i, 1 + (i + 1) % LOADER_POINTS as u32);
+    }
+    let painter = ui.painter();
+    painter.add(Shape::mesh(fan));
+    // The mesh has hard edges; a hairline in its colour smooths them.
+    painter.add(Shape::closed_line(edge, Stroke::new(1.0_f32, color)));
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_progress_wave_is_flat_at_both_ends() {
+        assert_eq!(wave_height(0.0), 0.0);
+        assert_eq!(wave_height(0.5), WAVE_AMPLITUDE);
+        assert_eq!(wave_height(1.0), 0.0);
+        const { assert!(2.0 * WAVE_AMPLITUDE + PROGRESS_LINE <= PROGRESS_HEIGHT) };
+    }
+
+    #[test]
+    fn a_loader_stays_inside_its_box() {
+        for tenth in 0..60 {
+            for degree in 0..360 {
+                let angle = (degree as f32).to_radians();
+                let edge = loader_edge(angle, f64::from(tenth) / 10.0);
+                assert!((0.6..=1.0001).contains(&edge), "{tenth} {degree}: {edge}");
+            }
+        }
     }
 }

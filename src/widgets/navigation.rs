@@ -2,8 +2,8 @@
 //! header and the sidebar.
 
 use egui::{
-    Align, Color32, FontId, Layout, Rect, Response, RichText, Sense, Stroke, Ui, UiBuilder, pos2,
-    vec2,
+    Align, Color32, CornerRadius, FontId, Layout, Rect, Response, RichText, Sense, Stroke, Ui,
+    UiBuilder, pos2, vec2,
 };
 
 use super::{
@@ -12,10 +12,15 @@ use super::{
 };
 use crate::a11y;
 use crate::icons::{self, Icon};
-use crate::theme::{self, Palette};
+use crate::theme::{self, Palette, motion, shape};
 
-/// A sidebar entry: icon, text and an optional grey tag ("Beta"), tinted
-/// when it is the current page. A tab for screen readers, named `name`.
+const NAV_HEIGHT: f32 = 36.0;
+/// A tab's underline, round on top.
+const TAB_LINE: f32 = 3.0;
+
+/// A sidebar entry: icon, text and an optional grey tag ("Beta"), on a tinted
+/// pill that opens out from its middle when it becomes the current page. A tab
+/// for screen readers, named `name`.
 pub fn nav_item(
     ui: &mut Ui,
     icon: Icon,
@@ -25,25 +30,39 @@ pub fn nav_item(
     badge: Option<&str>,
 ) -> Response {
     let p = palette(ui);
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), NAV_HEIGHT), Sense::click());
     a11y::tab(&response, name, selected);
     if !ui.is_rect_visible(rect) {
         return response;
     }
     let hovered = response.hovered();
-    let pressed = response.is_pointer_button_down_on();
     let hover_t = theme::animate_effect(ui.ctx(), response.id.with("hover"), hovered);
-    let press_t = theme::animate_spatial(ui.ctx(), response.id.with("press"), pressed);
-    let (fill, color, icon_color, family) = if selected {
-        (p.tint, p.text, p.accent, theme::semibold())
+    let press_t = motion::press(ui.ctx(), &response);
+    let select_t = theme::animate_spatial(ui.ctx(), response.id.with("select"), selected);
+    let (color, icon_color, family) = if selected {
+        (p.text, p.accent, theme::semibold())
     } else {
-        let fill = lerp_color(Color32::TRANSPARENT, p.field, hover_t);
         let fg = lerp_color(p.muted, p.text, hover_t);
-        (fill, fg, fg, theme::medium())
+        (fg, fg, theme::medium())
     };
-    let radius = 8.0 - 3.0 * press_t;
+    let radius = shape::morph(shape::full(NAV_HEIGHT), shape::SMALL, press_t, NAV_HEIGHT);
     let painter = ui.painter();
-    painter.rect_filled(rect, radius, fill);
+    if !selected {
+        painter.rect_filled(
+            rect,
+            radius,
+            lerp_color(Color32::TRANSPARENT, p.field, hover_t),
+        );
+    }
+    if select_t > 0.0 {
+        let open = select_t.clamp(0.0, 1.0);
+        let pill = Rect::from_center_size(
+            rect.center(),
+            vec2(rect.width() * (0.6 + 0.4 * open), rect.height()),
+        );
+        painter.rect_filled(pill, radius, p.tint.gamma_multiply(open));
+    }
     icons::paint(
         painter,
         Rect::from_center_size(
@@ -133,16 +152,20 @@ pub fn tab(
     let painter = ui.painter();
     painter.galley(rect.left_top() + vec2(0.0, 5.0), galley, color);
     if active_t > 0.01 {
-        let half = rect.width() * 0.5 * active_t;
-        let cx = rect.center().x;
-        painter.hline(
-            (cx - half)..=(cx + half),
-            rect.bottom() - 1.0,
-            Stroke::new(2.0_f32, p.accent),
+        let line = Rect::from_center_size(
+            pos2(rect.center().x, rect.bottom() - TAB_LINE / 2.0),
+            vec2(rect.width() * active_t.min(1.0), TAB_LINE),
         );
+        let top = CornerRadius {
+            nw: 3,
+            ne: 3,
+            sw: 0,
+            se: 0,
+        };
+        painter.rect_filled(line, top, p.accent);
     }
     if response.has_focus() {
-        paint_focus_ring(painter, rect.expand2(vec2(4.0, 0.0)), 4.0, p);
+        paint_focus_ring(painter, rect.expand2(vec2(6.0, 0.0)), shape::SMALL, p);
     }
     let mut response = response;
     if !enabled {

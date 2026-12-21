@@ -1,13 +1,16 @@
-//! The five kinds of button, plus connected split buttons.
+//! The five kinds of button, toggle buttons and connected split buttons.
 
 use egui::{
-    Align, Color32, CornerRadius, FontFamily, FontId, Layout, Rect, Response, Role, Sense, Stroke,
-    StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    Align, Color32, CornerRadius, FontFamily, FontId, Layout, Popup, Rect, Response, Role, Sense,
+    Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 
-use super::{CONTROL_HEIGHT, ICON, SMALL_HEIGHT, faded, lerp_color, paint_focus_ring, palette};
+use super::{
+    CONTROL_HEIGHT, ICON, LARGE_HEIGHT, SMALL_HEIGHT, faded, lerp_color, paint_chevron,
+    paint_focus_ring, paint_spinner, palette,
+};
 use crate::icons::{self, Icon};
-use crate::theme::{self, Palette};
+use crate::theme::{self, Palette, motion, shape};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonKind {
@@ -24,13 +27,61 @@ pub enum ButtonKind {
     Destructive,
 }
 
+/// How tall a button is, and with it its padding, text and icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ButtonSize {
+    /// [`SMALL_HEIGHT`]: list rows and banners.
+    Small,
+    /// [`CONTROL_HEIGHT`].
+    #[default]
+    Medium,
+    /// [`LARGE_HEIGHT`]: the one thing a view is for.
+    Large,
+}
+
+struct SizeMetrics {
+    height: f32,
+    padding: f32,
+    text: f32,
+    icon: f32,
+    /// The corner while pressed; at rest the ends are fully round.
+    pressed_corner: f32,
+}
+
+impl ButtonSize {
+    fn metrics(self) -> SizeMetrics {
+        match self {
+            ButtonSize::Small => SizeMetrics {
+                height: SMALL_HEIGHT,
+                padding: 12.0,
+                text: 12.5,
+                icon: ICON,
+                pressed_corner: 6.0,
+            },
+            ButtonSize::Medium => SizeMetrics {
+                height: CONTROL_HEIGHT,
+                padding: 14.0,
+                text: 13.5,
+                icon: ICON,
+                pressed_corner: shape::SMALL,
+            },
+            ButtonSize::Large => SizeMetrics {
+                height: LARGE_HEIGHT,
+                padding: 20.0,
+                text: 14.0,
+                icon: 20.0,
+                pressed_corner: shape::MEDIUM,
+            },
+        }
+    }
+}
+
 /// Between a button's icon and the text after it.
 const ICON_TEXT_GAP: f32 = 6.0;
-/// Resting and pressed corner radii for stateful corner morphing.
-const REST_RADIUS: f32 = 8.0;
-const PRESSED_RADIUS: f32 = 5.0;
-/// Inner corner radius and gap between halves of a connected split button.
-const SPLIT_INNER_RADIUS: u8 = 2;
+/// The inner corners of a split button's halves, at rest and once hovered or
+/// pressed, and the gap between them.
+const SPLIT_INNER: f32 = shape::EXTRA_SMALL;
+const SPLIT_INNER_LIT: f32 = shape::SMALL;
 const SPLIT_GAP: f32 = 2.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,21 +92,18 @@ enum Corners {
 }
 
 impl Corners {
-    fn radius(self, outer: u8) -> CornerRadius {
-        match self {
-            Corners::All => CornerRadius::same(outer),
-            Corners::Leading => CornerRadius {
-                nw: outer,
-                sw: outer,
-                ne: SPLIT_INNER_RADIUS,
-                se: SPLIT_INNER_RADIUS,
-            },
-            Corners::Trailing => CornerRadius {
-                nw: SPLIT_INNER_RADIUS,
-                sw: SPLIT_INNER_RADIUS,
-                ne: outer,
-                se: outer,
-            },
+    fn radius(self, outer: f32, inner: f32) -> CornerRadius {
+        let (outer, inner) = (outer.round() as u8, inner.round() as u8);
+        let (west, east) = match self {
+            Corners::All => (outer, outer),
+            Corners::Leading => (outer, inner),
+            Corners::Trailing => (inner, outer),
+        };
+        CornerRadius {
+            nw: west,
+            sw: west,
+            ne: east,
+            se: east,
         }
     }
 }
@@ -73,7 +121,10 @@ struct ButtonMetrics {
     width: f32,
     height: f32,
     text_w: f32,
+    /// The icon and its gap to the text.
     icon_w: f32,
+    icon: f32,
+    pressed_corner: f32,
     galley: std::sync::Arc<egui::Galley>,
 }
 
@@ -139,14 +190,18 @@ impl ButtonKind {
     }
 }
 
-/// A button in one of the five kinds, 30 tall (26 small), with an optional
-/// icon before its text.
+/// A button in one of the five kinds, with an optional icon before its text.
+/// Its ends are round at rest and square up under a press (pinned by
+/// `widgets::tests::a_button_is_round_and_squares_up_when_pressed`).
 pub struct Button {
     kind: ButtonKind,
     text: String,
     icon: Option<Icon>,
-    small: bool,
+    size: ButtonSize,
     min_width: f32,
+    busy: bool,
+    /// For a toggle button, whether it is on.
+    on: Option<bool>,
     corners: Corners,
 }
 
@@ -156,8 +211,10 @@ impl Button {
             kind,
             text: text.into(),
             icon: None,
-            small: false,
+            size: ButtonSize::Medium,
             min_width: 0.0,
+            busy: false,
+            on: None,
             corners: Corners::All,
         }
     }
@@ -187,9 +244,17 @@ impl Button {
         self
     }
 
-    pub fn small(mut self) -> Self {
-        self.small = true;
+    pub fn size(mut self, size: ButtonSize) -> Self {
+        self.size = size;
         self
+    }
+
+    pub fn small(self) -> Self {
+        self.size(ButtonSize::Small)
+    }
+
+    pub fn large(self) -> Self {
+        self.size(ButtonSize::Large)
     }
 
     pub fn min_width(mut self, width: f32) -> Self {
@@ -197,15 +262,18 @@ impl Button {
         self
     }
 
+    /// While its work is under way: a spinner in the icon's place, and clicks
+    /// do nothing (pinned by `widgets::tests::a_busy_button_takes_no_clicks`).
+    pub fn busy(mut self, busy: bool) -> Self {
+        self.busy = busy;
+        self
+    }
+
     fn metrics(&self, ui: &Ui) -> ButtonMetrics {
-        let (height, pad, size) = if self.small {
-            (SMALL_HEIGHT, 10.0, 12.5)
-        } else {
-            (CONTROL_HEIGHT, 12.0, 13.5)
-        };
+        let size = self.size.metrics();
         let galley = ui.painter().layout_no_wrap(
             self.text.clone(),
-            FontId::new(size, self.kind.text_weight()),
+            FontId::new(size.text, self.kind.text_weight()),
             Color32::PLACEHOLDER,
         );
         let text_w = if self.text.is_empty() {
@@ -213,23 +281,34 @@ impl Button {
         } else {
             galley.size().x
         };
-        let icon_w = match (self.icon.is_some(), text_w > 0.0) {
-            (true, true) => ICON + ICON_TEXT_GAP,
-            (true, false) => ICON,
+        let has_icon = self.icon.is_some() || self.busy;
+        let icon_w = match (has_icon, text_w > 0.0) {
+            (true, true) => size.icon + ICON_TEXT_GAP,
+            (true, false) => size.icon,
             (false, _) => 0.0,
         };
-        let width = if self.text.is_empty() && self.icon.is_some() {
-            height
+        let width = if self.text.is_empty() && has_icon {
+            size.height
         } else {
-            (text_w + icon_w + 2.0 * pad).max(self.min_width)
+            (text_w + icon_w + 2.0 * size.padding).max(self.min_width)
         };
         ButtonMetrics {
             width,
-            height,
+            height: size.height,
             text_w,
             icon_w,
+            icon: size.icon,
+            pressed_corner: size.pressed_corner,
             galley,
         }
+    }
+
+    fn look(&self, p: &Palette, hover_t: f32, press_t: f32) -> (Color32, Stroke, Color32) {
+        if self.on == Some(true) {
+            let fill = lerp_color(p.tint, p.tint.gamma_multiply(1.5), hover_t.max(press_t));
+            return (fill, Stroke::NONE, p.accent);
+        }
+        self.kind.look(p, hover_t, press_t)
     }
 }
 
@@ -237,53 +316,65 @@ impl egui::Widget for Button {
     fn ui(self, ui: &mut Ui) -> Response {
         let p = palette(ui);
         let enabled = ui.is_enabled();
+        let live = enabled && !self.busy;
         let ButtonMetrics {
             width,
             height,
             text_w,
             icon_w,
+            icon: icon_size,
+            pressed_corner,
             galley,
         } = self.metrics(ui);
-        let (rect, response) = ui.allocate_exact_size(
-            vec2(width, height),
-            if enabled {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
-        );
+        let sense = if live { Sense::click() } else { Sense::hover() };
+        let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
         let text = self.text.clone();
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, &text));
+        response.widget_info(|| match self.on {
+            Some(on) => WidgetInfo::selected(Role::Button, live, on, &text),
+            None => WidgetInfo::labeled(Role::Button, live, &text),
+        });
         if !ui.is_rect_visible(rect) {
             return response;
         }
-        let pressed = response.is_pointer_button_down_on() && enabled;
-        let hovered = response.hovered() && enabled;
-        let hover_t = theme::animate_effect(ui.ctx(), response.id.with("hover"), hovered);
-        let press_t = theme::animate_spatial(ui.ctx(), response.id.with("press"), pressed);
-        let (fill, stroke, color) = self.kind.look(p, hover_t, press_t);
-        let outer_r = (REST_RADIUS + (PRESSED_RADIUS - REST_RADIUS) * press_t).round() as u8;
-        let radius = self.corners.radius(outer_r);
+        let ctx = ui.ctx();
+        let hovered = response.hovered() && live;
+        let menu_open = self.corners == Corners::Trailing
+            && Popup::is_id_open(ctx, Popup::default_response_id(&response));
+        let hover_t = theme::animate_effect(ctx, response.id.with("hover"), hovered);
+        let press_t = motion::press(ctx, &response);
+        let open_t = theme::animate_spatial(ctx, response.id.with("open"), menu_open);
+        let on_t = theme::animate_spatial(ctx, response.id.with("on"), self.on == Some(true));
+        let (fill, stroke, color) = self.look(p, hover_t.max(open_t.min(1.0)), press_t);
+
+        let round = shape::full(height);
+        let rest = shape::morph(round, pressed_corner, on_t, height);
+        let outer = shape::morph(rest, pressed_corner, press_t, height);
+        let lit = hover_t.max(press_t);
+        let inner = shape::morph(SPLIT_INNER, SPLIT_INNER_LIT, lit, height);
+        let inner = shape::morph(inner, round, open_t, height);
         let painter = ui.painter();
         painter.rect(
             rect,
-            radius,
+            self.corners.radius(outer, inner),
             faded(fill, enabled),
             Stroke::new(stroke.width, faded(stroke.color, enabled)),
             StrokeKind::Inside,
         );
         let color = faded(color, enabled);
-        let content_w = text_w + icon_w;
-        let mut x = rect.center().x - content_w / 2.0;
-        if let Some(icon) = self.icon {
-            icons::paint(
-                painter,
-                Rect::from_center_size(pos2(x + ICON / 2.0, rect.center().y), vec2(ICON, ICON)),
-                icon,
-                color,
-            );
-            x += icon_w;
+        let mut x = rect.center().x - (text_w + icon_w) / 2.0;
+        let icon_rect = Rect::from_center_size(
+            pos2(x + icon_size / 2.0, rect.center().y),
+            vec2(icon_size, icon_size),
+        );
+        if self.busy {
+            paint_spinner(ui, icon_rect.shrink(1.0), color);
+        } else if self.corners == Corners::Trailing {
+            let angle = open_t * std::f32::consts::PI;
+            paint_chevron(painter, icon_rect.center(), 8.0, angle, color);
+        } else if let Some(icon) = self.icon {
+            icons::paint(painter, icon_rect, icon, color);
         }
+        x += icon_w;
         if text_w > 0.0 {
             painter.galley(
                 pos2(x, rect.center().y - galley.size().y / 2.0),
@@ -292,7 +383,7 @@ impl egui::Widget for Button {
             );
         }
         if response.has_focus() {
-            paint_focus_ring(painter, rect.expand(2.0), f32::from(outer_r) + 2.0, p);
+            paint_focus_ring(painter, rect.expand(2.0), outer + 2.0, p);
         }
         response
     }
@@ -306,9 +397,9 @@ pub struct SplitResponse<R> {
     pub menu_output: Option<R>,
 }
 
-/// A leading action button paired with a connected chevron menu trigger
-/// (outer corners `8 px`, inner corners `2 px`, `2 px` gap). Sized up front
-/// so it keeps left-to-right order inside a [`crate::Row`] (pinned by
+/// A leading action button paired with a connected chevron menu trigger, which
+/// rounds into a circle and turns its chevron over while the menu is open.
+/// Sized up front so it keeps left-to-right order inside a [`crate::Row`] (pinned by
 /// `widgets::tests::a_split_button_runs_its_action_and_opens_its_menu`).
 pub fn split_button<R>(
     ui: &mut Ui,
@@ -316,18 +407,15 @@ pub fn split_button<R>(
     menu_name: &str,
     menu: impl FnOnce(&mut Ui) -> R,
 ) -> SplitResponse<R> {
-    let kind = button.kind;
-    let small = button.small;
     button.corners = Corners::Leading;
     let metrics = button.metrics(ui);
     let lead_w = metrics.width;
     let height = metrics.height;
     let trigger_w = height;
     let total_w = lead_w + SPLIT_GAP + trigger_w;
-    let mut trigger = Button::new(kind, "").icon(Icon::ChevronDown);
-    if small {
-        trigger = trigger.small();
-    }
+    let mut trigger = Button::new(button.kind, "")
+        .icon(Icon::ChevronDown)
+        .size(button.size);
     trigger.corners = Corners::Trailing;
 
     ui.allocate_ui_with_layout(
@@ -353,11 +441,44 @@ pub fn split_button<R>(
     .inner
 }
 
-/// An icon-only button, square, named for a screen reader.
+/// An icon-only button, round, named for a screen reader and on hover.
 pub fn icon_button(ui: &mut Ui, kind: ButtonKind, icon: Icon, name: &str) -> Response {
-    let response = ui.add(Button::new(kind, "").icon(icon));
+    icon_button_sized(ui, kind, ButtonSize::Medium, icon, name)
+}
+
+/// [`icon_button`] at another size: [`ButtonSize::Large`] for a player's Play.
+pub fn icon_button_sized(
+    ui: &mut Ui,
+    kind: ButtonKind,
+    size: ButtonSize,
+    icon: Icon,
+    name: &str,
+) -> Response {
+    let response = ui.add(Button::new(kind, "").icon(icon).size(size));
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
+    response.on_hover_text(name)
+}
+
+/// An icon-only button that stays on: mute, pin, bold. Round when off and a
+/// tinted squircle when on, so its shape says it as well as its colour
+/// (pinned by `widgets::tests::a_toggle_button_says_whether_it_is_on`).
+pub fn toggle_button(
+    ui: &mut Ui,
+    on: &mut bool,
+    kind: ButtonKind,
+    icon: Icon,
+    name: &str,
+) -> Response {
+    let mut button = Button::new(kind, "").icon(icon);
+    button.on = Some(*on);
+    let mut response = ui.add(button);
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    let (enabled, is_on) = (ui.is_enabled(), *on);
+    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, is_on, name));
     response.on_hover_text(name)
 }
 

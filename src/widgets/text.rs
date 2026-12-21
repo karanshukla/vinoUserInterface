@@ -6,10 +6,10 @@ use super::palette;
 use crate::a11y;
 use crate::theme;
 
-/// The page title: 22 bold, a level-1 heading.
+/// The page title: 24 bold, a level-1 heading.
 pub fn title(ui: &mut Ui, text: &str) -> Response {
     let response =
-        ui.add(egui::Label::new(RichText::new(text).size(22.0).family(theme::bold())).truncate());
+        ui.add(egui::Label::new(RichText::new(text).size(24.0).family(theme::bold())).truncate());
     a11y::heading(&response, text, 1);
     response
 }
@@ -75,7 +75,7 @@ pub fn mono(ui: &mut Ui, text: &str) -> Response {
 pub fn stat(ui: &mut Ui, value: &str, label: &str) -> Response {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        let shown = ui.label(RichText::new(value).size(22.0).family(theme::bold()));
+        let shown = ui.label(RichText::new(value).size(24.0).family(theme::bold()));
         small(ui, label);
         shown
     })

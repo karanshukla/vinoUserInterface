@@ -1006,3 +1006,422 @@ fn a_combo_box_handles_backspace_and_arrow_keys() {
     h.run();
     assert_eq!(h.state().1, "French");
 }
+
+/// A window drawing `add` with the theme on, over state `T`.
+fn themed<T: 'static>(
+    state: T,
+    mut add: impl FnMut(&mut Ui, &mut T) + 'static,
+) -> Harness<'static, (bool, T)> {
+    let mut h = Harness::builder().with_size((420.0, 420.0)).build_ui_state(
+        move |ui, (styled, state): &mut (bool, T)| {
+            if !styling_first_frame(ui, styled) {
+                add(ui, state);
+            }
+        },
+        (false, state),
+    );
+    h.run();
+    h
+}
+
+/// The corners of the filled shapes as big as `rect`.
+fn corners_at<T>(h: &Harness<'_, T>, rect: egui::Rect) -> Vec<u8> {
+    let same = |r: egui::Rect| (r.min - rect.min).length() + (r.max - rect.max).length() < 2.0;
+    let shapes = &h.output().shapes;
+    shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Rect(r) if same(r.rect) => Some(r.corner_radius.nw),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_button_is_round_and_squares_up_when_pressed() {
+    let mut h = themed((), |ui, ()| {
+        ui.add(Button::primary("Save"));
+    });
+    let rect = h.get_by_label("Save").rect();
+    let round = *corners_at(&h, rect).iter().max().expect("a filled button");
+    assert_eq!(f32::from(round), (rect.height() / 2.0).round());
+    h.hover_at(rect.center());
+    h.event(egui::Event::PointerButton {
+        pos: rect.center(),
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    });
+    // Held any longer, it is no longer a click and lets go by itself.
+    h.run_steps(3);
+
+    let held = *corners_at(&h, rect).iter().max().expect("a filled button");
+    assert!(held < round, "{held} is as round as {round}");
+}
+
+#[test]
+fn a_busy_button_takes_no_clicks() {
+    let mut h = themed((true, 0), |ui, (busy, clicks): &mut (bool, u32)| {
+        if ui.add(Button::primary("Save").busy(*busy)).clicked() {
+            *clicks += 1;
+        }
+    });
+    h.get_by_label("Save").click();
+    h.run_steps(3);
+    assert_eq!(h.state().1.1, 0);
+    h.state_mut().1.0 = false;
+    h.run_steps(3);
+    h.get_by_label("Save").click();
+    h.run_steps(3);
+    assert_eq!(h.state().1.1, 1);
+}
+
+#[test]
+fn a_toggle_button_says_whether_it_is_on() {
+    let mut h = themed(false, |ui, on| {
+        toggle_button(ui, on, ButtonKind::Ghost, Icon::Excluded, "Mute");
+    });
+    let toggled =
+        |h: &Harness<'static, (bool, bool)>| h.get_by_label("Mute").accesskit_node().toggled();
+    assert_eq!(toggled(&h), Some(Toggled::False));
+    h.get_by_label("Mute").click();
+    h.run();
+    assert!(h.state().1);
+    assert_eq!(toggled(&h), Some(Toggled::True));
+}
+
+#[test]
+fn a_checkbox_flips_from_its_label_and_the_keyboard() {
+    let mut h = themed(false, |ui, on| {
+        checkbox(ui, on, "Keep the original");
+    });
+    h.get_by_role_and_label(Role::CheckBox, "Keep the original")
+        .click();
+    h.run();
+    assert!(h.state().1);
+    h.key_press(egui::Key::Space);
+    h.run();
+    h.get_by_label("Keep the original").focus();
+    h.run();
+    let before = h.state().1;
+    h.key_press(egui::Key::Space);
+    h.run();
+    assert_ne!(h.state().1, before);
+}
+
+#[test]
+fn radio_buttons_are_a_group_that_arrows_move() {
+    let mut h = themed(0, |ui, picked| {
+        radio_group(ui, "Keep", picked, &[(0, "Everything"), (1, "A week")]);
+    });
+    h.get_by_role_and_label(Role::RadioGroup, "Keep");
+    h.get_by_role_and_label(Role::RadioButton, "Everything")
+        .focus();
+    h.run();
+    h.key_press(egui::Key::ArrowDown);
+    h.run();
+    assert_eq!(h.state().1, 1);
+    assert!(h.get_by_label("A week").accesskit_node().is_focused());
+    h.key_press(egui::Key::ArrowDown);
+    h.run();
+    assert_eq!(h.state().1, 0);
+}
+
+#[test]
+fn a_segmented_controls_pill_slides_to_the_choice() {
+    let mut h = themed(0, |ui, picked| {
+        segmented(ui, "Runs on", picked, &[(0, "NPU"), (1, "GPU")]);
+    });
+    let (npu, gpu) = (h.get_by_label("NPU").rect(), h.get_by_label("GPU").rect());
+    let lit = |h: &Harness<'static, (bool, i32)>, rect| !corners_at(h, rect).is_empty();
+    assert!(lit(&h, npu) && !lit(&h, gpu));
+    h.get_by_label("GPU").click();
+    h.run();
+    assert!(!lit(&h, npu) && lit(&h, gpu));
+}
+
+#[test]
+fn a_field_says_what_is_wrong_with_it() {
+    let mut h = themed("http://".to_owned(), |ui, url| {
+        let error = (!url.starts_with("https://")).then_some("Start with https://");
+        TextField::new(url).name("Server").error(error).show(ui);
+    });
+    let shown = h.get_by_label("Start with https://");
+    assert!(shown.accesskit_node().data().live().is_some());
+    let field = h.get_by_role_and_label(Role::TextInput, "Server");
+    assert!(field.accesskit_node().data().invalid().is_some());
+    h.state_mut().1 = "https://a".to_owned();
+    h.run();
+    assert!(h.query_by_label("Start with https://").is_none());
+}
+
+fn slider_harness() -> Harness<'static, (bool, (u32, u32))> {
+    themed((50, 0), |ui, (value, let_goes): &mut (u32, u32)| {
+        let slider = Slider::new(value, 0..=100)
+            .name("Volume")
+            .suffix(" %")
+            .number(false)
+            .width(200.0);
+        if let_go(&ui.add(slider)) {
+            *let_goes += 1;
+        }
+    })
+}
+
+#[test]
+fn a_slider_moves_from_the_keyboard() {
+    let mut h = slider_harness();
+    h.get_by_role_and_label(Role::Slider, "Volume").focus();
+    h.run();
+    for (key, value) in [
+        (egui::Key::ArrowRight, 51),
+        (egui::Key::ArrowDown, 50),
+        (egui::Key::PageUp, 60),
+        (egui::Key::End, 100),
+        (egui::Key::ArrowRight, 100),
+        (egui::Key::Home, 0),
+    ] {
+        h.key_press(key);
+        h.run();
+        assert_eq!(h.state().1.0, value, "after {key:?}");
+    }
+    let node = h.get_by_role_and_label(Role::Slider, "Volume");
+    assert_eq!(node.accesskit_node().numeric_value(), Some(0.0));
+    assert_eq!(node.accesskit_node().value().as_deref(), Some("0 %"));
+}
+
+#[test]
+fn a_dragged_slider_says_when_it_is_let_go() {
+    let mut h = slider_harness();
+    let rect = h.get_by_label("Volume").rect();
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    h.hover_at(rect.center());
+    h.event(button(rect.center(), true));
+    h.run_steps(2);
+    for x in [120.0, 150.0, 190.0] {
+        h.hover_at(rect.left_center() + vec2(x, 0.0));
+        h.run_steps(2);
+    }
+    assert!(h.state().1.0 > 90, "{}", h.state().1.0);
+    assert_eq!(h.state().1.1, 0, "still held");
+    h.event(button(rect.left_center() + vec2(190.0, 0.0), false));
+    h.run_steps(3);
+    assert_eq!(h.state().1.1, 1);
+    h.key_press(egui::Key::ArrowLeft);
+    h.run_steps(3);
+    assert_eq!(h.state().1.1, 2, "a key is let go of at once");
+}
+
+fn dialog_harness() -> Harness<'static, (bool, bool)> {
+    themed(true, |ui, open| {
+        if *open {
+            let shown = Dialog::new("Rename session").show(ui.ctx(), |ui| {
+                small(ui, "What to call it.");
+            });
+            *open = !shown.closed;
+        }
+    })
+}
+
+#[test]
+fn a_dialog_closes_on_escape_and_outside() {
+    let mut h = dialog_harness();
+    h.get_by_role_and_label(Role::Dialog, "Rename session");
+    h.get_by_label("What to call it.").click();
+    h.run();
+    assert!(h.state().1, "a click inside closed it");
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert!(!h.state().1);
+
+    let mut h = dialog_harness();
+    h.hover_at(egui::pos2(5.0, 5.0));
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: egui::pos2(5.0, 5.0),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run();
+    }
+    assert!(!h.state().1);
+}
+
+#[test]
+fn a_confirmation_answers_yes_or_no() {
+    for (button, answer) in [("Delete", Answer::Yes), ("Cancel", Answer::No)] {
+        let mut h = themed(None, |ui, answer| {
+            if answer.is_none() {
+                *answer = confirm(ui.ctx(), "Delete it?", "It can't be undone.", "Delete");
+            }
+        });
+        assert_eq!(h.state().1, None);
+        h.get_by_label(button).click();
+        h.run();
+        assert_eq!(h.state().1, Some(answer));
+    }
+}
+
+#[test]
+fn a_menu_item_reads_as_one_and_closes_the_menu() {
+    let mut h = themed(0, |ui, copies| {
+        ui.menu_button("Edit", |ui| {
+            let copy = MenuItem::new("Copy").icon(Icon::Copy).shortcut("Ctrl+C");
+            if ui.add(copy).clicked() {
+                *copies += 1;
+            }
+            menu_rule(ui);
+            ui.add(MenuItem::new("Wrap lines").checked(true));
+            ui.add(MenuItem::new("Delete").danger());
+        });
+    });
+    h.get_by_label("Edit").click();
+    h.run();
+    h.get_by_role_and_label(Role::MenuItemCheckBox, "Wrap lines");
+    let (copy, delete) = (h.get_by_label("Copy"), h.get_by_label("Delete"));
+    assert_eq!(copy.rect().width(), delete.rect().width());
+    copy.click();
+    h.run();
+    assert_eq!(h.state().1, 1);
+    assert!(h.query_by_label("Delete").is_none());
+}
+
+#[test]
+fn a_tile_and_a_swatch_are_one_of_a_set_to_pick_from() {
+    let mut h = themed(0, |ui, picked| {
+        ui.horizontal(|ui| {
+            let tile = Tile::new(vec2(90.0, 50.0), "Beach").selected(*picked == 1);
+            if tile.show(ui, |_, _, _| {}).clicked() {
+                *picked = 1;
+            }
+            if swatch(ui, egui::Color32::RED, *picked == 2, "Red").clicked() {
+                *picked = 2;
+            }
+            Tile::new(vec2(50.0, 50.0), "Add").show(ui, |_, _, _| {});
+        });
+    });
+    for (name, i) in [("Beach", 1), ("Red", 2)] {
+        h.get_by_role_and_label(Role::RadioButton, name).click();
+        h.run();
+        assert_eq!(h.state().1, i);
+    }
+    h.get_by_role_and_label(Role::Button, "Add");
+}
+
+#[test]
+fn expandable_content_takes_its_room_gradually() {
+    let draw = |ui: &mut Ui, open: &mut bool| {
+        let id = ui.scope_id().with("effect");
+        if expander(ui, *open, "Blur").clicked() {
+            *open = !*open;
+        }
+        expandable(ui, id, *open, |ui| {
+            ui.add_space(100.0);
+            small(ui, "Strength");
+        });
+        small(ui, "Below");
+    };
+    let mut h = Harness::builder()
+        .with_size((420.0, 420.0))
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(
+            move |ui, (styled, open): &mut (bool, bool)| {
+                if !styling_first_frame(ui, styled) {
+                    draw(ui, open);
+                }
+            },
+            (false, false),
+        );
+    h.ctx.all_styles_mut(|style| style.animation_time = 0.1);
+    let below = |h: &Harness<'static, (bool, bool)>| h.get_by_label("Below").rect().top();
+    h.run_steps(5);
+    let shut = below(&h);
+    h.get_by_label("Expand Blur").click();
+    h.run_steps(3);
+    let partway = below(&h);
+    assert!(
+        partway - shut < 100.0,
+        "the first frames jumped to {partway}"
+    );
+    h.run_steps(60);
+    let open = below(&h);
+    assert!(shut < partway && partway < open, "{shut} {partway} {open}");
+    h.get_by_label("Collapse Blur").click();
+    h.run_steps(60);
+    assert_eq!(below(&h), shut);
+    assert!(h.query_by_label("Strength").is_none());
+}
+
+#[test]
+fn a_stacked_slider_keeps_its_width_as_its_number_is_edited() {
+    let mut h = themed(50.0_f32, |ui, value| {
+        ui.set_max_width(300.0);
+        group(ui, |ui| {
+            Row::new("Threshold").show(ui, |ui, named| {
+                Slider::new(value, 0.0..=100.0).suffix(" %").show(ui, named);
+            });
+        });
+    });
+    let bar = |h: &Harness<'static, (bool, f32)>| {
+        let bar = h.get_by_role_and_label(Role::Slider, "Threshold");
+        bar.rect().width()
+    };
+    let rest = bar(&h);
+    assert_eq!(rest, 200.0);
+    for _ in 0..3 {
+        h.get_by_role_and_label(Role::SpinButton, "Threshold")
+            .focus();
+        h.run();
+        h.key_press(egui::Key::Tab);
+        h.run();
+    }
+    assert_eq!(bar(&h), rest);
+}
+
+#[test]
+fn down_goes_into_an_open_menu() {
+    let mut h = themed((), |ui, ()| {
+        ui.menu_button("Edit", |ui| {
+            ui.add(MenuItem::new("Copy"));
+            ui.add(MenuItem::new("Paste"));
+        });
+        ui.add_space(200.0);
+        ui.add(Button::primary("Behind"));
+    });
+    h.get_by_label("Edit").focus();
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    for item in ["Copy", "Paste"] {
+        h.key_press(egui::Key::ArrowDown);
+        h.run();
+        assert!(h.get_by_label(item).accesskit_node().is_focused(), "{item}");
+    }
+}
+
+#[test]
+fn a_field_with_an_error_stays_beside_its_label() {
+    let mut h = Harness::builder().with_size((800.0, 200.0)).build_ui_state(
+        |ui, (styled, text): &mut (bool, String)| {
+            if styling_first_frame(ui, styled) {
+                return;
+            }
+            Row::new("Server").show(ui, |ui, named| {
+                let field = TextField::new(text).width(200.0);
+                named(field.error(Some("Start with https://")).show(ui));
+            });
+        },
+        (false, String::new()),
+    );
+    h.run();
+    let field = h.get_by_role(Role::TextInput).rect();
+    let label = h.get_by_role_and_label(Role::Label, "Server").rect();
+    assert!(label.right() < field.left(), "{label} {field}");
+    assert_eq!(field.width(), 200.0);
+}

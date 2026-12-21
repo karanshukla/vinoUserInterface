@@ -15,10 +15,7 @@ use egui::{
 use super::{CONTROL_HEIGHT, Tone, lerp_color, palette};
 use crate::a11y;
 use crate::icons::{self, Icon};
-use crate::theme::{self, Palette};
-
-/// Width of the semantic left accent bar on a persistent banner.
-const ACCENT_BAR: f32 = 3.0;
+use crate::theme::{self, Palette, Spring, shape};
 
 /// How long an informational toast stays visible before auto-dismissing.
 pub const TOAST_DURATION: f64 = 4.0;
@@ -30,7 +27,10 @@ const TOAST_MARGIN_BOTTOM: f32 = 20.0;
 const TOAST_MAX_WIDTH: f32 = 520.0;
 
 /// Corner radius of a floating toast, matching menus and popups.
-const TOAST_CORNER: CornerRadius = CornerRadius::same(10);
+const TOAST_CORNER: CornerRadius = CornerRadius::same(shape::LARGE as u8);
+
+/// How far below its place a toast starts as it slides in.
+const TOAST_RISE: f32 = 28.0;
 
 /// Square hit target for a toast's close button (>= 24 px for WCAG 2.5.8).
 const TOAST_BUTTON_HEIGHT: f32 = 28.0;
@@ -53,41 +53,29 @@ struct ToastTimer {
     started_at: f64,
 }
 
-/// Padding inside an edge-anchored banner: leaves room past the left accent bar.
-fn banner_margin() -> egui::Margin {
-    egui::Margin {
-        left: 15,
-        right: 12,
-        top: 10,
-        bottom: 10,
-    }
-}
+const BANNER_MARGIN: egui::Margin = egui::Margin::symmetric(14, 10);
 
-/// A banner's fill, left accent bar colour, and mark. Only a warning or a
-/// failure has a mark, so the tone isn't carried by colour alone; an info
-/// banner's text says it all, on a quiet neutral strip.
+/// A banner's fill, outline and mark. Only a warning or a failure has a mark,
+/// so the tone isn't carried by colour alone; an info banner's text says it
+/// all, on a quiet neutral ground.
 fn tone_look(p: &Palette, tone: Tone) -> (Color32, Color32, Option<(Icon, Color32)>) {
     match tone {
-        Tone::Warn => (p.warn_tint, p.warn, Some((Icon::Warning, p.warn))),
-        Tone::Error => (p.error_tint, p.error, Some((Icon::Error, p.error))),
-        Tone::Info | Tone::Neutral => (p.surface, p.rule_strong, None),
+        Tone::Warn => (p.warn_tint, p.warn_rule, Some((Icon::Warning, p.warn))),
+        Tone::Error => (p.error_tint, p.error_rule, Some((Icon::Error, p.error))),
+        Tone::Info | Tone::Neutral => (p.surface, p.rule, None),
     }
 }
 
-/// A persistent banner across the column: a tinted surface with a left accent
-/// bar and, for a warning or a failure, its mark; text that wraps and whatever
+/// A persistent banner across the column: a rounded, tinted container with,
+/// for a warning or a failure, its mark; text that wraps and whatever
 /// `actions` adds at the right. The text is read out when it appears.
 pub fn banner<R>(ui: &mut Ui, tone: Tone, text: &str, actions: impl FnOnce(&mut Ui) -> R) -> R {
-    let (fill, accent, mark) = tone_look(palette(ui), tone);
-    let shown = egui::Frame::new()
+    let (fill, outline, mark) = tone_look(palette(ui), tone);
+    egui::Frame::new()
         .fill(fill)
-        .corner_radius(CornerRadius {
-            nw: 0,
-            sw: 0,
-            ne: 6,
-            se: 6,
-        })
-        .inner_margin(banner_margin())
+        .stroke(Stroke::new(1.0_f32, outline))
+        .corner_radius(shape::LARGE)
+        .inner_margin(BANNER_MARGIN)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -107,13 +95,8 @@ pub fn banner<R>(ui: &mut Ui, tone: Tone, text: &str, actions: impl FnOnce(&mut 
                 .inner
             })
             .inner
-        });
-    let bar = Rect::from_min_size(
-        shown.response.rect.min,
-        vec2(ACCENT_BAR, shown.response.rect.height()),
-    );
-    ui.painter().rect_filled(bar, 0.0, accent);
-    shown.inner
+        })
+        .inner
 }
 
 /// A floating Material 3 inverse-surface snackbar anchored at the bottom-centre
@@ -199,9 +182,16 @@ fn show_toast(ctx: &Context, tone: Tone, text: &str, action: Option<&str>) -> To
     };
     let stroke = Stroke::new(1.0_f32, p.inverse_text.gamma_multiply(0.12));
 
+    let arrival = Id::unique(("vino-toast-arrival", text));
+    let arrived = theme::spring_from(ctx, arrival, 0.0, 1.0, Spring::SPATIAL);
+    let below = TOAST_RISE * (1.0 - arrived);
+
     let outcome = Area::new(Id::unique("vino-toast"))
         .order(Order::Foreground)
-        .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -TOAST_MARGIN_BOTTOM))
+        .anchor(
+            Align2::CENTER_BOTTOM,
+            vec2(0.0, below - TOAST_MARGIN_BOTTOM),
+        )
         .movable(false)
         .fade_in(!theme::still(ctx))
         .role(Role::Alert)
@@ -294,7 +284,8 @@ fn toast_action_button(
             )
         };
         if bg != Color32::TRANSPARENT {
-            ui.painter().rect_filled(rect, 6.0, bg);
+            ui.painter()
+                .rect_filled(rect, shape::full(TOAST_BUTTON_HEIGHT), bg);
         }
         let pos = pos2(
             rect.center().x - galley.size().x * 0.5,
@@ -304,7 +295,7 @@ fn toast_action_button(
         if response.has_focus() {
             ui.painter().rect_stroke(
                 rect,
-                6.0,
+                shape::full(TOAST_BUTTON_HEIGHT),
                 Stroke::new(2.0_f32, p.inverse_accent),
                 StrokeKind::Inside,
             );
@@ -332,14 +323,15 @@ fn toast_dismiss_button(ui: &mut Ui, p: &Palette) -> bool {
             )
         };
         if bg != Color32::TRANSPARENT {
-            ui.painter().rect_filled(rect, 6.0, bg);
+            ui.painter()
+                .rect_filled(rect, shape::full(TOAST_BUTTON_HEIGHT), bg);
         }
         let icon_rect = Rect::from_center_size(rect.center(), vec2(14.0, 14.0));
         icons::paint(ui.painter(), icon_rect, Icon::Close, p.inverse_text);
         if response.has_focus() {
             ui.painter().rect_stroke(
                 rect,
-                6.0,
+                shape::full(TOAST_BUTTON_HEIGHT),
                 Stroke::new(2.0_f32, p.inverse_accent),
                 StrokeKind::Inside,
             );

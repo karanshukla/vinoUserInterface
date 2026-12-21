@@ -2,29 +2,42 @@
 //! here says what it is to a screen reader: a switch is a switch with the
 //! row's title for its name, a nav item is a tab, a chip reads as its text.
 
-use egui::{Color32, FontFamily, Painter, Rect, Stroke, StrokeKind, Ui, Vec2, vec2};
+use egui::{
+    Color32, FontFamily, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, emath::Rot2,
+    vec2,
+};
 
 use crate::theme::{self, Palette};
 
 mod banners;
 mod buttons;
 mod choices;
+mod combo;
+mod dialogs;
+mod fields;
 mod lists;
+mod menus;
 mod navigation;
 mod page;
 mod preview;
 mod rows;
+mod slider;
 mod status;
 mod text;
 
 pub use banners::*;
 pub use buttons::*;
 pub use choices::*;
+pub use combo::*;
+pub use dialogs::*;
+pub use fields::*;
 pub use lists::*;
+pub use menus::*;
 pub use navigation::*;
 pub use page::*;
 pub use preview::*;
 pub use rows::*;
+pub use slider::*;
 pub use status::*;
 pub use text::*;
 
@@ -32,6 +45,8 @@ pub use text::*;
 pub const CONTROL_HEIGHT: f32 = 30.0;
 /// A small button, as in a list row.
 pub const SMALL_HEIGHT: f32 = 26.0;
+/// A large button: the one thing a view is for, such as Play.
+pub const LARGE_HEIGHT: f32 = 40.0;
 /// Below this width a row's control goes under its label.
 pub const NARROW: f32 = 440.0;
 pub const SIDEBAR_WIDTH: f32 = 200.0;
@@ -104,6 +119,22 @@ fn weight(selected: bool) -> FontFamily {
     } else {
         theme::medium()
     }
+}
+
+/// A chevron `size` across, pointing down and turned clockwise by `angle`: a
+/// quarter turn back points right, half a turn points up.
+fn paint_chevron(painter: &Painter, centre: Pos2, size: f32, angle: f32, color: Color32) {
+    let turn = Rot2::from_angle(angle);
+    let half = size / 2.0;
+    let at = |x: f32, y: f32| centre + turn * vec2(x, y);
+    painter.add(Shape::line(
+        vec![
+            at(-half, -half / 2.0),
+            at(0.0, half / 2.0),
+            at(half, -half / 2.0),
+        ],
+        Stroke::new(1.6_f32, color),
+    ));
 }
 
 /// The keyboard focus ring: 2 px of accent inside `rect`.

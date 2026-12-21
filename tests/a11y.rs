@@ -7,7 +7,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use vino_user_interface::update::{Status, Updater};
 use vino_user_interface::widgets::{self, NARROW};
-use vino_user_interface::{App, Button, ButtonKind, ChipKind, Icon, Row, Tone, a11y, about, theme};
+use vino_user_interface::{
+    App, Button, ButtonKind, ChipKind, Icon, Row, Slider, TextField, Tile, Tone, a11y, about, theme,
+};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Device {
@@ -28,6 +30,10 @@ struct State {
     query: String,
     model: &'static str,
     page: usize,
+    keep: bool,
+    picked: usize,
+    note: String,
+    muted: bool,
     updater: Updater,
 }
 
@@ -118,6 +124,34 @@ fn gallery(ui: &mut Ui, state: &mut State) {
             &mut state.page,
             &[(0, "All"), (1, "Installed")],
         );
+        widgets::checkbox(ui, &mut state.keep, "Keep the original");
+        widgets::radio_group(
+            ui,
+            "History",
+            &mut state.page,
+            &[(0, "Everything"), (1, "The last week")],
+        );
+        TextField::new(&mut state.note)
+            .name("Notes")
+            .rows(3)
+            .error(Some("Notes can't be empty."))
+            .show(ui);
+        ui.horizontal_wrapped(|ui| {
+            for (i, name) in ["Dawn", "Dusk"].into_iter().enumerate() {
+                let tile = Tile::new(egui::vec2(72.0, 44.0), name).selected(state.picked == i);
+                if tile.show(ui, |_, _, _| {}).clicked() {
+                    state.picked = i;
+                }
+            }
+            widgets::swatch(ui, egui::Color32::RED, false, "Red");
+            let muted = &mut state.muted;
+            widgets::toggle_button(ui, muted, ButtonKind::Ghost, Icon::Excluded, "Mute");
+            let volume = Slider::new(&mut state.threshold, 0.0..=100.0);
+            ui.add(volume.name("Volume").number(false).width(120.0));
+            widgets::expander(ui, false, "Blur");
+        });
+        widgets::card(ui, |ui| ui.add(Button::primary("Open").large()));
+        widgets::loader(ui, 40.0);
         widgets::disclosure(ui, "advanced", "Advanced", |ui| {
             widgets::small(ui, "Secondary options.");
         });
@@ -159,6 +193,10 @@ fn harness(theme: Theme, width: f32) -> Harness<'static, State> {
                 query: String::new(),
                 model: "Small",
                 page: 0,
+                keep: false,
+                picked: 0,
+                note: String::new(),
+                muted: false,
                 updater: Updater::new(App::Search, "1.0.0")
                     .with_command(["true"])
                     .showing(Status::Available("v2".into())),
