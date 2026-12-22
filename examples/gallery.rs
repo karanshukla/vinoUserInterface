@@ -8,8 +8,8 @@ use eframe::egui;
 use vino_user_interface::egui::{RichText, Ui};
 use vino_user_interface::widgets::{self, Edge};
 use vino_user_interface::{
-    Button, ButtonKind, ChipKind, Column, Format, Icon, Row, Tone, a11y, file_tile, icons, logo,
-    theme, window,
+    Answer, Button, ButtonKind, ChipKind, Column, Dialog, Format, Icon, MenuItem, Row, Slider,
+    TextField, Tile, Tone, a11y, file_tile, icons, logo, theme, window,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -17,17 +17,25 @@ pub enum Page {
     General,
     Models,
     Shortcuts,
+    Controls,
     Widgets,
 }
 
 impl Page {
-    const ALL: [Page; 4] = [Page::General, Page::Models, Page::Shortcuts, Page::Widgets];
+    const ALL: [Page; 5] = [
+        Page::General,
+        Page::Models,
+        Page::Shortcuts,
+        Page::Controls,
+        Page::Widgets,
+    ];
 
     fn title(self) -> &'static str {
         match self {
             Page::General => "General",
             Page::Models => "Models",
             Page::Shortcuts => "Shortcuts",
+            Page::Controls => "Controls",
             Page::Widgets => "Widgets",
         }
     }
@@ -37,6 +45,7 @@ impl Page {
             Page::General => Icon::Settings,
             Page::Models => Icon::Model,
             Page::Shortcuts => Icon::Keyboard,
+            Page::Controls => Icon::Sliders,
             Page::Widgets => Icon::Flask,
         }
     }
@@ -70,6 +79,19 @@ pub struct Gallery {
     model: &'static str,
     only_images: bool,
     only_documents: bool,
+    threshold: f32,
+    gain: f32,
+    keep_original: bool,
+    history: u32,
+    server: String,
+    notes: String,
+    background: usize,
+    colour: usize,
+    muted: bool,
+    effect_on: bool,
+    effect_open: bool,
+    renaming: bool,
+    asking: bool,
     /// The window buttons are the app's, in its header, not the desktop's.
     pub app_title_bar: bool,
 }
@@ -88,6 +110,19 @@ impl Default for Gallery {
             model: "SigLIP 2, base",
             only_images: true,
             only_documents: false,
+            threshold: 0.35,
+            gain: 70.0,
+            keep_original: true,
+            history: 30,
+            server: "http://nas.local".to_owned(),
+            notes: "Names to spell right:\nOpenVINO, Plasma".to_owned(),
+            background: 0,
+            colour: 1,
+            muted: false,
+            effect_on: true,
+            effect_open: true,
+            renaming: false,
+            asking: false,
             app_title_bar: false,
         }
     }
@@ -232,6 +267,7 @@ impl Gallery {
                         Page::General => self.general(ui),
                         Page::Models => self.models(ui),
                         Page::Shortcuts => shortcuts(ui),
+                        Page::Controls => self.controls_page(ui),
                         Page::Widgets => self.widgets(ui),
                     }
                 });
@@ -399,6 +435,163 @@ impl Gallery {
             Column::Left => self.controls(ui),
             Column::Right => notices_and_art(ui),
         });
+    }
+
+    fn controls_page(&mut self, ui: &mut Ui) {
+        widgets::columns(ui, |ui, column| match column {
+            Column::Left => self.picks(ui),
+            Column::Right => self.text_and_dialogs(ui),
+        });
+    }
+
+    fn picks(&mut self, ui: &mut Ui) {
+        widgets::group_label(ui, "Sliders");
+        widgets::group(ui, |ui| {
+            Row::new("Unload model after").show(ui, |ui, named| {
+                Slider::new(&mut self.minutes, 0..=60)
+                    .suffix(" min")
+                    .zero("Never")
+                    .show(ui, named);
+            });
+            Row::new("Matches").show(ui, |ui, named| {
+                Slider::new(&mut self.threshold, 0.0..=1.0)
+                    .step(0.01)
+                    .ends("Strict", "Broad")
+                    .number(false)
+                    .show(ui, named);
+            });
+            Row::new("Volume").show(ui, |ui, named| {
+                Slider::new(&mut self.gain, 0.0..=100.0)
+                    .step(1.0)
+                    .suffix(" %")
+                    .number(false)
+                    .dimmed(self.muted)
+                    .show(ui, named);
+                widgets::toggle_button(
+                    ui,
+                    &mut self.muted,
+                    ButtonKind::Ghost,
+                    Icon::VolumeOff,
+                    "Mute",
+                );
+            });
+        });
+        widgets::group_label(ui, "Keep");
+        widgets::group(ui, |ui| {
+            widgets::group_section(ui, |ui| {
+                let options = [(0, "Nothing"), (7, "The last week"), (30, "Everything")];
+                widgets::radio_group(ui, "Keep", &mut self.history, &options);
+                widgets::checkbox(ui, &mut self.keep_original, "Keep the original recording");
+            });
+        });
+        widgets::group_label(ui, "Background");
+        widgets::group(ui, |ui| {
+            Row::new("Replace background").show(ui, |ui, _| {
+                if widgets::expander(ui, self.effect_open, "background").clicked() {
+                    self.effect_open = !self.effect_open;
+                }
+                widgets::switch(ui, &mut self.effect_on, "Replace background");
+            });
+            let id = ui.scope_id().with("background");
+            widgets::expandable(ui, id, self.effect_open, |ui| {
+                widgets::group_section(ui, |ui| self.backgrounds(ui));
+            });
+        });
+    }
+
+    fn backgrounds(&mut self, ui: &mut Ui) {
+        let p = theme::palette(ui.ctx());
+        ui.horizontal_wrapped(|ui| {
+            for (i, name) in ["Dawn", "Forest", "Night"].into_iter().enumerate() {
+                let tile = Tile::new(egui::vec2(84.0, 50.0), name).selected(self.background == i);
+                let shown = tile.show(ui, |painter, rect, radius| {
+                    painter.rect_filled(rect, radius, p.kinds[i].gamma_multiply(0.55));
+                });
+                if shown.clicked() {
+                    self.background = i;
+                }
+            }
+            Tile::new(egui::vec2(84.0, 50.0), "Choose image…").show(ui, |painter, rect, _| {
+                let at = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(18.0));
+                icons::paint(painter, at, Icon::Plus, p.text);
+            });
+        });
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            for (i, name) in ["Green", "Blue", "Violet", "Grey"].into_iter().enumerate() {
+                if widgets::swatch(ui, p.kinds[i], self.colour == i, name).clicked() {
+                    self.colour = i;
+                }
+            }
+        });
+    }
+
+    fn text_and_dialogs(&mut self, ui: &mut Ui) {
+        widgets::group_label(ui, "Text");
+        widgets::group(ui, |ui| {
+            Row::new("Server").show(ui, |ui, named| {
+                let problem =
+                    (!self.server.starts_with("https://")).then_some("Start with https://");
+                let server = TextField::new(&mut self.server).width(200.0);
+                named(server.error(problem).show(ui));
+            });
+            widgets::group_section(ui, |ui| {
+                TextField::new(&mut self.notes)
+                    .name("Vocabulary")
+                    .rows(3)
+                    .show(ui);
+            });
+        });
+        widgets::group_label(ui, "Menus and dialogs");
+        widgets::group(ui, |ui| {
+            widgets::group_section(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add(Button::secondary("Rename…")).clicked() {
+                        self.renaming = true;
+                    }
+                    if ui.add(Button::secondary("Delete…")).clicked() {
+                        self.asking = true;
+                    }
+                    widgets::split_button(ui, Button::tonal("Export"), "Export options", |ui| {
+                        ui.add(MenuItem::new("Copy").icon(Icon::Copy).shortcut("Ctrl+C"));
+                        ui.add(MenuItem::new("Open folder").icon(Icon::Folder));
+                        widgets::menu_rule(ui);
+                        ui.add(MenuItem::new("Delete").icon(Icon::Trash).danger());
+                    });
+                    ui.add(Button::primary("Saving…").busy(true));
+                });
+            });
+        });
+        widgets::group_label(ui, "Waiting");
+        widgets::card(ui, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.add_space(12.0);
+                widgets::loader(ui, 44.0);
+                widgets::muted(ui, "Starting the camera…");
+                widgets::progress(ui, 0.64, 180.0);
+                ui.add_space(12.0);
+            });
+        });
+        self.dialogs(ui.ctx());
+    }
+
+    fn dialogs(&mut self, ctx: &egui::Context) {
+        if self.renaming {
+            let shown = Dialog::new("Rename folder").show(ctx, |ui| {
+                TextField::new(&mut self.folder).name("Name").show(ui);
+                widgets::dialog_actions(ui, |ui| {
+                    let save = ui.add(Button::primary("Rename")).clicked();
+                    save || ui.add(Button::ghost("Cancel")).clicked()
+                })
+            });
+            self.renaming = !(shown.closed || shown.inner);
+        }
+        if self.asking {
+            let text = "The transcript and its summary go too.";
+            let answer = widgets::confirm(ctx, "Delete this session?", text, "Delete");
+            self.asking = !matches!(answer, Some(Answer::Yes | Answer::No));
+        }
     }
 
     fn controls(&mut self, ui: &mut Ui) {

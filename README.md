@@ -1,6 +1,6 @@
 # vinoUserInterface
 
-Shared egui theme and widget library for [vinoPilot](https://vinopilot.ca/) desktop apps, using Inter, flat hairline-separated surfaces, and the ink-and-green palette from vinopilot.ca.
+Shared egui theme and widget library for [vinoPilot](https://vinopilot.ca/) desktop apps, using Inter, flat hairline-separated surfaces, the ink-and-green palette from vinopilot.ca, and the shapes and spring motion of [Material 3 Expressive](https://m3.material.io/).
 
 <p align="center">
   <img src="docs/images/settings-dark.png" width="49%" alt="Settings page in the dark theme showing a sidebar, a group of rows with switches and a text field, and an index statistics strip">
@@ -21,10 +21,10 @@ Layouts target laptop displays and half-screen tiled windows. When a window narr
 
 ```toml
 [dependencies]
-vino-user-interface = { version = "0.7", features = ["eframe"] }
+vino-user-interface = { version = "0.8", features = ["eframe"] }
 
 [dev-dependencies]
-vino-user-interface = { version = "0.7", features = ["kittest"] }
+vino-user-interface = { version = "0.8", features = ["kittest"] }
 ```
 
 Use the re-exported `vino_user_interface::eframe` and `vino_user_interface::egui_kittest` so your app stays on one matching egui stack. Optional features `eframe-clipboard`, `eframe-persistence`, `eframe-x11`, `kittest-snapshot`, and `kittest-wgpu` enable the corresponding upstream features.
@@ -101,8 +101,8 @@ cargo run --example gallery
 
 | Module | Contents |
 |---|---|
-| `theme` | Dark/light colour tokens, bundled fonts, egui visuals, and desktop preference detection |
-| `widgets` | Row groups, switches, buttons, status text, chips, tags, key caps, banners, toasts, navigation, and layout helpers |
+| `theme` | Dark/light colour tokens, corner shapes, spring motion, bundled fonts, egui visuals, and desktop preference detection |
+| `widgets` | Row groups, buttons, switches, checkboxes, radio buttons, sliders, text fields, combo boxes, menus, dialogs, tiles, cards, status text, progress, banners, toasts, navigation, and layout helpers |
 | `icons` | Stroke icon set painted from SVG paths |
 | `logo` | Vector app logos |
 | `file_tile` | Format-specific file list tiles |
@@ -110,6 +110,11 @@ cargo run --example gallery
 | `window` | Client-side title bar and resize handles |
 | `about`, `update` | Shared About page and on-demand update checker/installer row |
 | `family`, `tray` | App catalog, website links, and symbolic tray icon names (no egui dependency) |
+
+<p align="center">
+  <img src="docs/images/controls-dark.png" width="49%" alt="Controls page in the dark theme: sliders, radio buttons, a checkbox, background tiles, and color swatches">
+  <img src="docs/images/controls-light.png" width="49%" alt="Controls page in the light theme">
+</p>
 
 <p align="center">
   <img src="docs/images/widgets-dark.png" width="49%" alt="All widgets in the dark theme: buttons, status text, filter chips, tags, key caps, banners, icons, logos, and file tiles">

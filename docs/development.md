@@ -17,6 +17,8 @@ Every `pub` item reachable from the crate root is used by downstream vinoPilot a
 | Stacked rows preserve horizontal control order | `a_stacked_row_keeps_the_order_it_has_beside_the_label` |
 | Plasma config keys read only from their expected group, skipping malformed lines | `theme::desktop::tests` |
 | Update tags contain only `v`, ASCII alphanumerics, dots, and dashes | `update::tests::only_a_plausible_tag_is_taken` |
+| Springs settle at any frame rate, and only spatial ones overshoot | `theme::motion::tests` |
+| A stacked slider keeps its width while its number is edited | `a_stacked_slider_keeps_its_width_as_its_number_is_edited` |
 | Client-side title bar controls, drag area, and resize edges | `tests/window.rs` |
 
 Review conventions:
@@ -31,17 +33,24 @@ src/
   lib.rs          module list and root re-exports
   theme/
     mod.rs        dark/light tokens, bundled fonts, egui visuals and spacing
+    motion.rs     springs, and how a press moves a control
+    shape.rs      corner radii, and morphing between them
     desktop.rs    desktop preference detection (Settings portal, Plasma config files)
   widgets/
     mod.rs        layout constants and shared widget helpers
     text.rs       titles, labels, and body text
     rows.rs       group, Row, and responsive row layout
-    choices.rs    switch, segmented control, filter chip, combo box, text fields
-    buttons.rs    primary, secondary, ghost, and destructive buttons
-    status.rs     status text, tags, key caps, progress/share bars, spinner
+    choices.rs    switch, checkbox, radio, segmented control, button group, filter chip
+    combo.rs      combo box and its type-ahead
+    slider.rs     slider, its scale, and its number box
+    fields.rs     text fields and search
+    menus.rs      menu items and the rule between them
+    dialogs.rs    dialog, confirmation, card
+    buttons.rs    buttons, split and icon buttons, toggle buttons
+    status.rs     status text, tags, key caps, progress/share bars, spinner, loader
     banners.rs    banner and notice widgets
     navigation.rs sidebar entries, tabs, header and sidebar frames
-    lists.rs      selected row and tile styling
+    lists.rs      selected row and tile styling, tiles and swatches to pick
     page.rs       page scroll area, multi-column layout, fluid sidebar and inset
     tests.rs      widget unit tests over the AccessKit tree
   icons.rs        stroke icons and SVG path painter

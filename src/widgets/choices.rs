@@ -1,25 +1,28 @@
-//! Controls that hold a choice or a value: switch, segmented control,
-//! connected button group, filter chip, combo box and fields.
-
-use std::ops::{Deref, DerefMut};
-use std::time::Duration;
+//! Controls that hold a choice: switch, checkbox, radio buttons, segmented
+//! control, connected button group and filter chip.
 
 use egui::{
-    Align, Color32, CornerRadius, FontId, Id, InnerResponse, IntoAtoms, Key, Layout, Modifiers,
-    PopupCloseBehavior, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2,
-    vec2,
+    Align, Color32, CornerRadius, FontId, Layout, Rangef, Rect, Response, Role, Sense, Stroke,
+    StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
-use super::{CONTROL_HEIGHT, faded, lerp_color, paint_focus_ring, palette, weight};
+use super::{faded, lerp_color, paint_focus_ring, palette, weight};
 use crate::icons::{self, Icon};
-use crate::theme;
+use crate::theme::{self, Spring, motion, shape};
 
-/// A switch: 36 × 20, green when on. `name` is what a screen reader calls it,
-/// usually the row's title; nothing is painted beside it.
+const SWITCH: Vec2 = vec2(40.0, 24.0);
+/// The knob's width when the switch is off, on and held.
+const KNOB_OFF: f32 = 12.0;
+const KNOB_ON: f32 = 18.0;
+const KNOB_HELD: f32 = 20.0;
+
+/// A switch: 40 × 24, green when on, with a tick on its knob so colour isn't
+/// all that says so. `name` is what a screen reader calls it, usually the
+/// row's title; nothing is painted beside it.
 pub fn switch(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
     let p = palette(ui);
     let enabled = ui.is_enabled();
-    let (rect, mut response) = ui.allocate_exact_size(vec2(36.0, 20.0), Sense::click());
+    let (rect, mut response) = ui.allocate_exact_size(SWITCH, Sense::click());
     if response.clicked() {
         *on = !*on;
         response.mark_changed();
@@ -29,33 +32,201 @@ pub fn switch(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
     if !ui.is_rect_visible(rect) {
         return response;
     }
-    let t = theme::animate_spatial(ui.ctx(), response.id, is_on);
-    let pressed = response.is_pointer_button_down_on() && enabled;
-    let press_t = theme::animate_spatial(ui.ctx(), response.id.with("press"), pressed);
-    let track = p.pressed.lerp_to_gamma(p.on, t);
-    let edge = p.edge.lerp_to_gamma(p.on, t);
-    let knob = p.edge.lerp_to_gamma(p.switch_knob, t);
+    let ctx = ui.ctx();
+    let slide = theme::animate_spatial(ctx, response.id, is_on);
+    let mix = slide.clamp(0.0, 1.0);
+    let held = motion::press(ctx, &response).clamp(0.0, 1.0);
+    let hovered = response.hovered() && enabled;
+    let hover_t = theme::animate_effect(ctx, response.id.with("hover"), hovered);
+    let off_track = lerp_color(p.pressed, p.rule_strong, hover_t);
+    let off_knob = lerp_color(p.edge, p.muted, hover_t.max(held));
     let painter = ui.painter();
     painter.rect(
         rect,
-        10.0,
-        faded(track, enabled),
-        Stroke::new(1.0_f32, faded(edge, enabled)),
+        shape::full(rect.height()),
+        faded(off_track.lerp_to_gamma(p.on, mix), enabled),
+        Stroke::new(1.0_f32, faded(p.edge.lerp_to_gamma(p.on, mix), enabled)),
         StrokeKind::Inside,
     );
-    let slide_stretch = 4.0 * t * (1.0 - t) * 2.5;
-    let stretch = (press_t * 2.5 + slide_stretch).min(3.5);
-    let knob_w = 14.0 + stretch;
-    let x = (rect.left() + 10.0 + 16.0 * t).clamp(
-        rect.left() + 3.0 + knob_w / 2.0,
-        rect.right() - 3.0 - knob_w / 2.0,
+    let resting = KNOB_OFF + (KNOB_ON - KNOB_OFF) * mix;
+    let knob = resting + (KNOB_HELD - resting) * held;
+    let inset = rect.height() / 2.0;
+    let travel = Rangef::new(rect.left() + inset, rect.right() - inset);
+    let x = (travel.min + travel.span() * slide).clamp(travel.min - 1.0, travel.max + 1.0);
+    let centre = pos2(x, rect.center().y);
+    painter.circle_filled(
+        centre,
+        knob / 2.0,
+        faded(off_knob.lerp_to_gamma(p.switch_knob, mix), enabled),
     );
-    let knob_rect = Rect::from_center_size(pos2(x, rect.center().y), vec2(knob_w, 14.0));
-    painter.rect_filled(knob_rect, 7.0, faded(knob, enabled));
+    if mix > 0.5 {
+        let tick = Rect::from_center_size(centre, Vec2::splat(12.0));
+        let color = p.on.gamma_multiply((mix - 0.5) * 2.0);
+        icons::paint(painter, tick, Icon::Check, faded(color, enabled));
+    }
     if response.has_focus() {
-        paint_focus_ring(painter, rect.expand(3.0), 13.0, p);
+        paint_focus_ring(
+            painter,
+            rect.expand(3.0),
+            shape::full(rect.height()) + 3.0,
+            p,
+        );
     }
     response
+}
+
+/// A checkbox or radio button's box, and the least its whole line is tall.
+const MARK: f32 = 18.0;
+const MARK_LINE: f32 = 28.0;
+const MARK_GAP: f32 = 10.0;
+
+/// The line a checkbox and a radio button share: the whole of it is the
+/// target, `paint` draws the mark.
+fn marked_line(
+    ui: &mut Ui,
+    text: &str,
+    role: Role,
+    on: bool,
+    paint: impl FnOnce(&Ui, Rect, &Response, f32),
+) -> Response {
+    let p = palette(ui);
+    let enabled = ui.is_enabled();
+    let room = (ui.available_width() - MARK - MARK_GAP).max(MARK);
+    let galley = ui.painter().layout(
+        text.to_owned(),
+        FontId::proportional(14.0),
+        Color32::PLACEHOLDER,
+        room,
+    );
+    let height = (galley.size().y + 6.0).max(MARK_LINE);
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(MARK + MARK_GAP + galley.size().x, height),
+        Sense::click(),
+    );
+    response.widget_info(|| WidgetInfo::selected(role, enabled, on, text));
+    if !ui.is_rect_visible(rect) {
+        return response;
+    }
+    let ctx = ui.ctx();
+    let hovered = response.hovered() && enabled;
+    let hover_t = theme::animate_effect(ctx, response.id.with("hover"), hovered);
+    let mark = Rect::from_center_size(
+        pos2(rect.left() + MARK / 2.0, rect.center().y),
+        Vec2::splat(MARK),
+    );
+    paint(ui, mark, &response, hover_t);
+    let painter = ui.painter();
+    painter.galley(
+        pos2(
+            mark.right() + MARK_GAP,
+            rect.center().y - galley.size().y / 2.0,
+        ),
+        galley,
+        faded(p.text, enabled),
+    );
+    if response.has_focus() {
+        paint_focus_ring(painter, rect.expand2(vec2(5.0, 1.0)), shape::SMALL, p);
+    }
+    response
+}
+
+/// A checkbox with its label, for picking any of a list or agreeing to
+/// something. A setting that applies at once is a [`switch`] in a row.
+pub fn checkbox(ui: &mut Ui, on: &mut bool, text: &str) -> Response {
+    let was_on = *on;
+    let mut response = marked_line(
+        ui,
+        text,
+        Role::CheckBox,
+        was_on,
+        |ui, mark, response, hover_t| {
+            let p = palette(ui);
+            let enabled = ui.is_enabled();
+            let on_t = theme::animate_spatial(ui.ctx(), response.id.with("on"), was_on);
+            let press_t = motion::press(ui.ctx(), response);
+            let radius = shape::morph(5.0, 9.0, press_t, MARK);
+            let painter = ui.painter();
+            let edge = lerp_color(p.edge, p.text, hover_t);
+            painter.rect(
+                mark,
+                radius,
+                faded(p.field, enabled),
+                Stroke::new(1.5_f32, faded(edge, enabled)),
+                StrokeKind::Inside,
+            );
+            if on_t > 0.0 {
+                let filled = mark.shrink(MARK / 2.0 * (1.0 - on_t.clamp(0.0, 1.0)));
+                painter.rect_filled(filled, radius, faded(p.on, enabled));
+                let tick = Rect::from_center_size(mark.center(), Vec2::splat(13.0 * on_t));
+                icons::paint(painter, tick, Icon::Check, faded(p.switch_knob, enabled));
+            }
+        },
+    );
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    response
+}
+
+/// Options one under the other, for choices too long for a [`segmented`]
+/// control that are worth seeing without opening a [`super::combo`]. The
+/// arrow keys move the choice, round from the last to the first (pinned by
+/// `widgets::tests::radio_buttons_are_a_group_that_arrows_move`). True when it
+/// changed.
+pub fn radio_group<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    name: &str,
+    current: &mut T,
+    options: &[(T, &str)],
+) -> bool {
+    let before = *current;
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+            node.set_role(Role::RadioGroup);
+            node.set_label(name);
+        });
+        let mut ids = Vec::with_capacity(options.len());
+        let mut move_focus = None;
+        for (i, (value, label)) in options.iter().enumerate() {
+            let selected = *current == *value;
+            let response = marked_line(ui, label, Role::RadioButton, selected, |ui, mark, r, h| {
+                paint_radio(ui, mark, r, h, selected);
+            });
+            ids.push(response.id);
+            if response.clicked() {
+                *current = *value;
+            }
+            if let Some(to) = arrowed_to(ui, &response, i, options.len()) {
+                *current = options[to].0;
+                move_focus = Some(to);
+            }
+        }
+        if let Some(to) = move_focus {
+            ui.memory_mut(|m| m.request_focus(ids[to]));
+        }
+    });
+    *current != before
+}
+
+fn paint_radio(ui: &Ui, mark: Rect, response: &Response, hover_t: f32, selected: bool) {
+    let p = palette(ui);
+    let enabled = ui.is_enabled();
+    let on_t = theme::animate_spatial(ui.ctx(), response.id.with("on"), selected);
+    let press_t = motion::press(ui.ctx(), response).clamp(0.0, 1.0);
+    let edge = lerp_color(lerp_color(p.edge, p.text, hover_t), p.on, on_t);
+    let painter = ui.painter();
+    painter.circle(
+        mark.center(),
+        MARK / 2.0 - 0.75,
+        faded(p.field, enabled),
+        Stroke::new(1.5_f32, faded(edge, enabled)),
+    );
+    let dot = 4.75 * on_t + press_t;
+    if on_t > 0.0 {
+        painter.circle_filled(mark.center(), dot, faded(p.on, enabled));
+    }
 }
 
 /// A segment's padding beside its label, and the gap between two.
@@ -89,11 +260,11 @@ pub fn segmented<T: Copy + PartialEq>(
         })
         .collect();
     let total = segments_width(&galleys);
-    let recessed_track = egui::Frame::new()
+    let track = egui::Frame::new()
         .fill(faded(p.pressed, enabled))
-        .corner_radius(8.0)
+        .corner_radius(shape::full(SEGMENT_HEIGHT + 2.0 * SEGMENT_GAP))
         .inner_margin(SEGMENT_GAP);
-    recessed_track.show(ui, |ui| {
+    track.show(ui, |ui| {
         ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
             node.set_role(Role::RadioGroup);
             node.set_label(name);
@@ -103,37 +274,44 @@ pub fn segmented<T: Copy + PartialEq>(
             vec2(total, SEGMENT_HEIGHT),
             Layout::left_to_right(Align::Center),
             |ui| {
-                let mut ids = Vec::with_capacity(options.len());
+                let mut segments = Vec::with_capacity(options.len());
                 let mut move_focus = None;
                 for (i, ((value, label), galley)) in options.iter().zip(galleys).enumerate() {
                     let selected = *current == *value;
                     let size = vec2(galley.size().x + SEGMENT_PADDING, SEGMENT_HEIGHT);
-                    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-                    ids.push(response.id);
+                    let (_, response) = ui.allocate_exact_size(size, Sense::click());
                     response.widget_info(|| {
                         WidgetInfo::selected(Role::RadioButton, enabled, selected, *label)
                     });
                     if response.clicked() {
                         *current = *value;
                     }
-                    if response.has_focus() {
-                        take_arrow_keys(ui, response.id);
-                        let step = arrow_step(ui);
-                        if step != 0 {
-                            let to = (i as i32 + step).rem_euclid(options.len() as i32) as usize;
-                            *current = options[to].0;
-                            move_focus = Some(to);
-                        }
+                    if let Some(to) = arrowed_to(ui, &response, i, options.len()) {
+                        *current = options[to].0;
+                        move_focus = Some(to);
                     }
-                    paint_segment(ui, rect, &response, galley, selected, enabled);
+                    segments.push((response, galley));
                 }
                 if let Some(to) = move_focus {
-                    ui.memory_mut(|m| m.request_focus(ids[to]));
+                    ui.memory_mut(|m| m.request_focus(segments[to].0.id));
                 }
+                let selected = options.iter().position(|(value, _)| *current == *value);
+                paint_segments(ui, segments, selected, enabled);
             },
         );
     });
     *current != before
+}
+
+/// The option the arrow keys move to from the `i`th of `count` while it has
+/// focus.
+fn arrowed_to(ui: &Ui, response: &Response, i: usize, count: usize) -> Option<usize> {
+    if !response.has_focus() {
+        return None;
+    }
+    take_arrow_keys(ui, response.id);
+    let step = arrow_step(ui);
+    (step != 0).then(|| (i as i32 + step).rem_euclid(count as i32) as usize)
 }
 
 /// Sized up front: a row lays its controls out from the right.
@@ -160,41 +338,66 @@ fn take_arrow_keys(ui: &Ui, id: egui::Id) {
     });
 }
 
-fn paint_segment(
+/// The segments, over a pill that slides to the selected one (pinned by
+/// `widgets::tests::a_segmented_controls_pill_slides_to_the_choice`).
+fn paint_segments(
     ui: &Ui,
-    rect: Rect,
-    response: &Response,
-    galley: std::sync::Arc<egui::Galley>,
-    selected: bool,
+    segments: Vec<(Response, std::sync::Arc<egui::Galley>)>,
+    selected: Option<usize>,
     enabled: bool,
 ) {
+    let Some((first, _)) = segments.first() else {
+        return;
+    };
     let p = palette(ui);
     let painter = ui.painter();
-    if selected {
-        let selected_fill = if p.bg == theme::LIGHT.bg {
+    if let Some((chosen, _)) = selected.and_then(|i| segments.get(i)) {
+        let pill = selection_pill(ui, first.id, first.rect.left(), chosen.rect);
+        let fill = if p.bg == theme::LIGHT.bg {
             p.bg
         } else {
             p.surface
         };
         painter.rect(
-            rect,
-            6.0,
-            faded(selected_fill, enabled),
+            pill,
+            shape::full(SEGMENT_HEIGHT),
+            faded(fill, enabled),
             Stroke::new(1.0_f32, faded(p.rule_strong, enabled)),
             StrokeKind::Inside,
         );
-    } else if response.hovered() && enabled {
-        painter.rect_filled(rect, 6.0, p.field);
     }
-    let color = if selected { p.text } else { p.muted };
-    painter.galley(
-        rect.center() - galley.size() / 2.0,
-        galley,
-        faded(color, enabled),
+    for (i, (response, galley)) in segments.into_iter().enumerate() {
+        let lit = selected == Some(i) || (response.hovered() && enabled);
+        let lit_t = theme::animate_effect(ui.ctx(), response.id.with("lit"), lit);
+        let color = lerp_color(p.muted, p.text, lit_t);
+        painter.galley(
+            response.rect.center() - galley.size() / 2.0,
+            galley,
+            faded(color, enabled),
+        );
+        if response.has_focus() {
+            let ring = response.rect.expand(2.0);
+            paint_focus_ring(painter, ring, shape::full(ring.height()), p);
+        }
+    }
+}
+
+/// Where the pill behind the selected segment is: on its way to `chosen`,
+/// measured from `left` so it doesn't trail behind when the page scrolls or
+/// the window is resized.
+fn selection_pill(ui: &Ui, id: egui::Id, left: f32, chosen: Rect) -> Rect {
+    let ctx = ui.ctx();
+    let x = theme::spring(
+        ctx,
+        id.with("pill x"),
+        chosen.left() - left,
+        Spring::SPATIAL,
     );
-    if response.has_focus() {
-        paint_focus_ring(painter, rect.expand(2.0), 8.0, p);
-    }
+    let width = theme::spring(ctx, id.with("pill width"), chosen.width(), Spring::SPATIAL);
+    Rect::from_min_size(
+        pos2((left + x).max(left), chosen.top()),
+        vec2(width, chosen.height()),
+    )
 }
 
 /// Which way the arrow keys move a choice this frame: 1 on, -1 back, 0 not
@@ -216,13 +419,15 @@ const GROUP_HEIGHT: f32 = 28.0;
 const GROUP_PADDING: f32 = 24.0;
 const GROUP_COMPACT_PADDING: f32 = 14.0;
 const GROUP_GAP: f32 = 2.0;
-const GROUP_OUTER: f32 = 8.0;
-const GROUP_INNER: f32 = 2.0;
-const GROUP_PRESSED: f32 = 5.0;
+const GROUP_INNER: f32 = shape::SMALL;
+const GROUP_PRESSED: f32 = shape::EXTRA_SMALL;
+/// How much wider the pressed button gets, taken from the ones beside it.
+const GROUP_EXPANSION: f32 = 0.15;
 
-/// Connected mutually exclusive buttons (outer corners `8 px`, inner corners
-/// `2 px` that round out to `8 px` on the selected segment). Automatically
-/// tightens padding and wraps cleanly on narrow windows or at 2x text scale.
+/// Connected mutually exclusive buttons: round at the group's ends and on the
+/// selected one, squarer between, and the one under a press pushes its
+/// neighbours aside. Tightens its padding, then wraps, on a narrow window or
+/// at 2x text scale.
 /// A radio group for screen readers, with arrow keys wrapping round (pinned by
 /// `widgets::tests::a_button_group_is_a_radio_group_that_arrows_move`).
 /// True when the choice changed.
@@ -263,47 +468,38 @@ pub fn button_group<T: Copy + PartialEq>(
             node.set_label(name);
         });
         ui.spacing_mut().item_spacing = vec2(GROUP_GAP, 4.0);
-        let mut ids = Vec::with_capacity(count);
+        let mut buttons = Vec::with_capacity(count);
         let mut move_focus = None;
         for (i, ((value, label), galley)) in options.iter().zip(galleys).enumerate() {
             let selected = *current == *value;
             let size = vec2(galley.size().x + pad, GROUP_HEIGHT);
-            let (rect, response) = ui.allocate_exact_size(
-                size,
-                if enabled {
-                    Sense::click()
-                } else {
-                    Sense::hover()
-                },
-            );
-            ids.push(response.id);
+            let sense = if enabled {
+                Sense::click()
+            } else {
+                Sense::hover()
+            };
+            let (_, response) = ui.allocate_exact_size(size, sense);
             response
                 .widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, selected, *label));
             if enabled && response.clicked() {
                 *current = *value;
             }
-            if enabled && response.has_focus() {
-                take_arrow_keys(ui, response.id);
-                let step = arrow_step(ui);
-                if step != 0 {
-                    let to = (i as i32 + step).rem_euclid(count as i32) as usize;
-                    *current = options[to].0;
-                    move_focus = Some(to);
-                }
+            if let Some(to) = arrowed_to(ui, &response, i, count).filter(|_| enabled) {
+                *current = options[to].0;
+                move_focus = Some(to);
             }
-            paint_group_button(
-                ui,
-                rect,
-                &response,
+            buttons.push(GroupButton {
+                press: motion::press(ui.ctx(), &response),
+                response,
                 galley,
                 selected,
-                if wraps { 0 } else { i },
-                if wraps { 1 } else { count },
-                enabled,
-            );
+            });
         }
         if let Some(to) = move_focus {
-            ui.memory_mut(|m| m.request_focus(ids[to]));
+            ui.memory_mut(|m| m.request_focus(buttons[to].response.id));
+        }
+        for i in 0..buttons.len() {
+            paint_group_button(ui, &buttons, i, wraps);
         }
     };
 
@@ -319,69 +515,99 @@ pub fn button_group<T: Copy + PartialEq>(
     *current != before
 }
 
-#[allow(clippy::too_many_arguments)]
-fn paint_group_button(
-    ui: &Ui,
-    rect: Rect,
-    response: &Response,
+struct GroupButton {
+    response: Response,
     galley: std::sync::Arc<egui::Galley>,
     selected: bool,
-    index: usize,
-    count: usize,
-    enabled: bool,
-) {
+    press: f32,
+}
+
+/// Where the `i`th button's edges are while buttons are pressed: a pressed one
+/// grows into its neighbours, and the group's own ends stay put (pinned by
+/// `widgets::choices::tests::a_pressed_button_takes_its_room_from_its_neighbours`).
+fn squeezed(widths: &[f32], presses: &[f32], i: usize) -> (f32, f32) {
+    // How far the edge between button `left` and the next moves right.
+    let edge = |left: usize| {
+        let push = |i: usize| {
+            let inner_edges = f32::from(i > 0) + f32::from(i + 1 < widths.len());
+            GROUP_EXPANSION * widths[i] * presses[i] / inner_edges.max(1.0)
+        };
+        push(left) - push(left + 1)
+    };
+    let left = if i == 0 { 0.0 } else { edge(i - 1) };
+    let right = if i + 1 == widths.len() { 0.0 } else { edge(i) };
+    (left, right)
+}
+
+fn paint_group_button(ui: &Ui, buttons: &[GroupButton], i: usize, wraps: bool) {
+    let GroupButton {
+        response,
+        galley,
+        selected,
+        press,
+    } = &buttons[i];
+    let mut rect = response.rect;
     if !ui.is_rect_visible(rect) {
         return;
     }
     let p = palette(ui);
+    let ctx = ui.ctx();
+    let enabled = ui.is_enabled();
+    if !wraps {
+        let widths: Vec<f32> = buttons.iter().map(|b| b.response.rect.width()).collect();
+        let presses: Vec<f32> = buttons.iter().map(|b| b.press).collect();
+        let (left, right) = squeezed(&widths, &presses, i);
+        rect.min.x += left;
+        rect.max.x += right;
+    }
     let hovered = response.hovered() && enabled;
-    let pressed = response.is_pointer_button_down_on() && enabled;
-    let select_t = theme::animate_spatial(ui.ctx(), response.id.with("select"), selected);
-    let hover_t = theme::animate_effect(ui.ctx(), response.id.with("hover"), hovered);
-    let press_t = theme::animate_spatial(ui.ctx(), response.id.with("press"), pressed);
-    let outer = (GROUP_OUTER + (GROUP_PRESSED - GROUP_OUTER) * press_t).round() as u8;
-    let inner = (GROUP_INNER + (GROUP_OUTER - GROUP_INNER) * select_t).round() as u8;
-    let left_r = if index == 0 { outer } else { inner };
-    let right_r = if index + 1 == count { outer } else { inner };
+    let select_t = theme::animate_spatial(ctx, response.id.with("select"), *selected);
+    let hover_t = theme::animate_effect(ctx, response.id.with("hover"), hovered);
+    let round = shape::full(GROUP_HEIGHT);
+    let rest = shape::morph(GROUP_INNER, round, select_t, GROUP_HEIGHT);
+    let inner = shape::morph(rest, GROUP_PRESSED, *press, GROUP_HEIGHT);
+    let side = |outermost: bool| if outermost { round } else { inner }.round() as u8;
+    let west = side(i == 0 || wraps);
+    let east = side(i + 1 == buttons.len() || wraps);
     let radius = CornerRadius {
-        nw: left_r,
-        sw: left_r,
-        ne: right_r,
-        se: right_r,
+        nw: west,
+        sw: west,
+        ne: east,
+        se: east,
     };
-    let (fill, stroke, color) = if selected {
-        (p.tint, Stroke::NONE, p.accent)
-    } else {
-        let base = lerp_color(p.field, p.hovered(), hover_t);
-        let fill = lerp_color(base, p.pressed, press_t);
-        let color = lerp_color(p.muted, p.text, hover_t);
-        (fill, Stroke::new(1.0_f32, p.rule_strong), color)
-    };
+    let off_fill = lerp_color(p.tonal_fill, p.rule_strong, hover_t * 0.5);
+    let off_text = lerp_color(p.muted, p.text, hover_t);
     let painter = ui.painter();
-    painter.rect(
+    painter.rect_filled(
         rect,
         radius,
-        faded(fill, enabled),
-        Stroke::new(stroke.width, faded(stroke.color, enabled)),
-        StrokeKind::Inside,
+        faded(lerp_color(off_fill, p.bg, select_t), enabled),
+    );
+    painter.rect_filled(
+        rect,
+        radius,
+        faded(p.tint.gamma_multiply(select_t.clamp(0.0, 1.0)), enabled),
     );
     painter.galley(
         rect.center() - galley.size() / 2.0,
-        galley,
-        faded(color, enabled),
+        galley.clone(),
+        faded(lerp_color(off_text, p.accent, select_t), enabled),
     );
     if response.has_focus() {
-        paint_focus_ring(painter, rect.expand(2.0), f32::from(outer) + 2.0, p);
+        paint_focus_ring(painter, rect.expand(2.0), round + 2.0, p);
     }
 }
 
 /// Resting pill, selected squircle, and pressed radii for [`toggle_chip`].
-const CHIP_PILL_RADIUS: f32 = 14.0;
-const CHIP_SELECTED_RADIUS: f32 = 7.0;
-const CHIP_PRESSED_RADIUS: f32 = 5.0;
+const CHIP_HEIGHT: f32 = 28.0;
+const CHIP_SELECTED_RADIUS: f32 = shape::SMALL;
+const CHIP_PRESSED_RADIUS: f32 = shape::EXTRA_SMALL;
+/// The tick a chip opens up for when it is on.
+const CHIP_TICK: f32 = 14.0;
+const CHIP_TICK_GAP: f32 = 4.0;
 
-/// A filter chip with an optional count: a pill when off that morphs to a
-/// squircle when on so state is carried by shape as well as colour.
+/// A filter chip with an optional count: a pill when off, a squircle with a
+/// tick when on, so its state isn't carried by colour alone.
 pub fn toggle_chip(ui: &mut Ui, on: &mut bool, label: &str, count: Option<usize>) -> Response {
     let p = palette(ui);
     let enabled = ui.is_enabled();
@@ -397,7 +623,10 @@ pub fn toggle_chip(ui: &mut Ui, on: &mut bool, label: &str, count: Option<usize>
         )
     });
     let count_w = count_galley.as_ref().map_or(0.0, |g| g.size().x + 6.0);
-    let size = vec2(galley.size().x + count_w + 24.0, 28.0);
+    let id = ui.next_auto_id().with("chip");
+    let tick_t = theme::animate_spatial(ui.ctx(), id.with("tick"), *on).max(0.0);
+    let tick_w = (CHIP_TICK + CHIP_TICK_GAP) * tick_t;
+    let size = vec2(galley.size().x + count_w + tick_w + 24.0, CHIP_HEIGHT);
     let (rect, mut response) = ui.allocate_exact_size(size, Sense::click());
     if response.clicked() {
         *on = !*on;
@@ -413,18 +642,17 @@ pub fn toggle_chip(ui: &mut Ui, on: &mut bool, label: &str, count: Option<usize>
         return response;
     }
     let hovered = response.hovered() && enabled;
-    let pressed = response.is_pointer_button_down_on() && enabled;
-    let on_t = theme::animate_spatial(ui.ctx(), response.id.with("on"), is_on);
     let hover_t = theme::animate_effect(ui.ctx(), response.id.with("hover"), hovered);
-    let press_t = theme::animate_spatial(ui.ctx(), response.id.with("press"), pressed);
-    let rest_r = CHIP_PILL_RADIUS + (CHIP_SELECTED_RADIUS - CHIP_PILL_RADIUS) * on_t;
-    let radius = rest_r + (CHIP_PRESSED_RADIUS - rest_r) * press_t;
+    let press_t = motion::press(ui.ctx(), &response);
+    let pill = shape::full(CHIP_HEIGHT);
+    let rest_r = shape::morph(pill, CHIP_SELECTED_RADIUS, tick_t, CHIP_HEIGHT);
+    let radius = shape::morph(rest_r, CHIP_PRESSED_RADIUS, press_t, CHIP_HEIGHT);
     let painter = ui.painter();
     let (fill, stroke, color, count_color) = if is_on {
         (p.tint, Stroke::NONE, p.accent, p.accent)
     } else {
         let fill = lerp_color(Color32::TRANSPARENT, p.field, hover_t);
-        let stroke_color = lerp_color(p.rule, p.rule_strong, hover_t);
+        let stroke_color = lerp_color(p.rule_strong, p.edge, hover_t);
         let text_color = lerp_color(p.muted, p.text, hover_t);
         (
             fill,
@@ -441,6 +669,14 @@ pub fn toggle_chip(ui: &mut Ui, on: &mut bool, label: &str, count: Option<usize>
         StrokeKind::Inside,
     );
     let mut x = rect.left() + 12.0;
+    if tick_t > 0.0 {
+        let tick = Rect::from_center_size(
+            pos2(x + CHIP_TICK / 2.0 - 1.0, rect.center().y),
+            Vec2::splat(CHIP_TICK * tick_t.min(1.0)),
+        );
+        icons::paint(painter, tick, Icon::Check, faded(p.accent, enabled));
+        x += tick_w;
+    }
     let y = rect.center().y - galley.size().y / 2.0;
     painter.galley(pos2(x, y), galley.clone(), faded(color, enabled));
     x += galley.size().x + 6.0;
@@ -453,541 +689,33 @@ pub fn toggle_chip(ui: &mut Ui, on: &mut bool, label: &str, count: Option<usize>
     response
 }
 
-/// The chevron a combo box shows, in the muted colour.
-pub fn combo_chevron(ui: &Ui, rect: Rect, _visuals: &egui::style::WidgetVisuals, _open: bool) {
-    let p = palette(ui);
-    icons::paint(
-        ui.painter(),
-        Rect::from_center_size(rect.center(), vec2(14.0, 14.0)),
-        Icon::ChevronDown,
-        p.muted,
-    );
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// How long after the last keystroke before typing starts a new prefix
-/// (pinned by `widgets::tests::a_combo_box_resets_typeahead_after_a_pause`).
-const TYPEAHEAD_TIMEOUT: f64 = 1.0;
-const TYPEAHEAD_MIN_REPAINT: f64 = 0.05;
-
-/// A combo box at the row's height, with the chevron, a width that never
-/// passes the edge, and type-ahead search while the menu is open (pinned by
-/// `widgets::tests::a_combo_box_jumps_to_matching_items_as_you_type`).
-pub fn combo(ui: &Ui, id_salt: &str, selected: String, width: f32) -> ComboBox {
-    ComboBox {
-        inner: egui::ComboBox::from_id_salt(id_salt)
-            .width(width.min(ui.available_width()))
-            .height(260.0)
-            .selected_text(selected)
-            .icon(combo_chevron)
-            .truncate(),
-        id_salt: id_salt.to_owned(),
-        close_on_select: true,
-    }
-}
-
-/// A combo box with type-ahead keyboard search while its menu is open.
-///
-/// Created by [`combo`]. Typing one or more letters jumps to, focuses, and
-/// scrolls to the first matching option; repeating the same single letter
-/// cycles through matching options; Enter confirms the focused option.
-#[must_use = "You should call .show_ui"]
-pub struct ComboBox {
-    inner: egui::ComboBox<'static>,
-    id_salt: String,
-    close_on_select: bool,
-}
-
-impl ComboBox {
-    /// Set the outer width of the button and menu.
-    pub fn width(mut self, width: f32) -> Self {
-        self.inner = self.inner.width(width);
-        self
-    }
-
-    /// Set the maximum height of the popup menu.
-    pub fn height(mut self, height: f32) -> Self {
-        self.inner = self.inner.height(height);
-        self
-    }
-
-    /// Wrap the selected text when it is wider than the button.
-    pub fn wrap(mut self) -> Self {
-        self.inner = self.inner.wrap();
-        self
-    }
-
-    /// Truncate the selected text when it is wider than the button.
-    pub fn truncate(mut self) -> Self {
-        self.inner = self.inner.truncate();
-        self
-    }
-
-    /// Controls when the popup menu closes on clicks.
-    pub fn close_behavior(mut self, close_behavior: PopupCloseBehavior) -> Self {
-        self.close_on_select = matches!(close_behavior, PopupCloseBehavior::CloseOnClick);
-        self.inner = self.inner.close_behavior(close_behavior);
-        self
-    }
-
-    /// Show the combo box with type-ahead search across the items added to
-    /// [`ComboUi`].
-    pub fn show_ui<R>(
-        self,
-        ui: &mut Ui,
-        menu_contents: impl FnOnce(&mut ComboUi<'_>) -> R,
-    ) -> InnerResponse<Option<R>> {
-        let button_id = ui.make_persistent_id(self.id_salt.as_str());
-        let state_id = button_id.with("vino-typeahead");
-        let close_on_select = self.close_on_select;
-        let shown = self.inner.show_ui(ui, |ui| {
-            let mut state = ui
-                .ctx()
-                .data(|d| d.get_temp::<TypeAheadState>(state_id))
-                .unwrap_or_default();
-            let jump_this_frame = read_typeahead_input(ui, &mut state);
-            let mut combo_ui = ComboUi {
-                ui,
-                button_id,
-                close_on_select,
-                highlighted: state.highlighted,
-                jump_this_frame,
-                item_index: 0,
-                labels: Vec::with_capacity(state.labels.len()),
-                selected: None,
-            };
-            let out = menu_contents(&mut combo_ui);
-            state.labels = combo_ui.labels;
-            state.selected = combo_ui.selected;
-            if state
-                .highlighted
-                .is_some_and(|idx| idx >= state.labels.len())
-            {
-                state.highlighted = None;
-            }
-            paint_typeahead_badge(combo_ui.ui, &state.query);
-            combo_ui
-                .ui
-                .ctx()
-                .data_mut(|d| d.insert_temp(state_id, state));
-            out
-        });
-        if shown.inner.is_none() {
-            ui.ctx().data_mut(|d| d.remove::<TypeAheadState>(state_id));
-        }
-        shown
-    }
-}
-
-/// The menu `Ui` passed to [`ComboBox::show_ui`].
-///
-/// Dereferences to [`egui::Ui`] for headers, spacing, and layout, while its
-/// [`selectable_value`](Self::selectable_value) and
-/// [`selectable_label`](Self::selectable_label) methods register items for
-/// type-ahead search.
-pub struct ComboUi<'a> {
-    ui: &'a mut Ui,
-    button_id: Id,
-    close_on_select: bool,
-    highlighted: Option<usize>,
-    jump_this_frame: bool,
-    item_index: usize,
-    labels: Vec<String>,
-    selected: Option<usize>,
-}
-
-impl Deref for ComboUi<'_> {
-    type Target = Ui;
-
-    fn deref(&self) -> &Ui {
-        self.ui
-    }
-}
-
-impl DerefMut for ComboUi<'_> {
-    fn deref_mut(&mut self) -> &mut Ui {
-        self.ui
-    }
-}
-
-impl ComboUi<'_> {
-    /// Show selectable text and register it for type-ahead search.
-    pub fn selectable_label<'t>(&mut self, checked: bool, text: impl IntoAtoms<'t>) -> Response {
-        let atoms = text.into_atoms();
-        let label = atoms
-            .text()
-            .map(|s| s.trim_start().to_lowercase())
-            .unwrap_or_default();
-        let index = self.item_index;
-        self.item_index += 1;
-        self.labels.push(label);
-        if checked {
-            self.selected = Some(index);
-        }
-
-        let response = self.ui.selectable_label(checked, atoms);
-        if self.highlighted == Some(index) {
-            if self.jump_this_frame {
-                response.request_focus();
-                response.scroll_to_me(Some(Align::Center));
-            }
-            if response.has_focus() || self.jump_this_frame {
-                lock_vertical_arrows(self.ui, response.id);
-            }
-        }
-        if response.clicked() && self.close_on_select {
-            self.ui.close();
-            if response.has_focus() {
-                self.ui.memory_mut(|m| m.request_focus(self.button_id));
-            }
-        }
-        response
-    }
-
-    /// Show a selectable value and register it for type-ahead search.
-    pub fn selectable_value<'t, Value: PartialEq>(
-        &mut self,
-        current_value: &mut Value,
-        selected_value: Value,
-        text: impl IntoAtoms<'t>,
-    ) -> Response {
-        let mut response = self.selectable_label(*current_value == selected_value, text);
-        if response.clicked() && *current_value != selected_value {
-            *current_value = selected_value;
-            response.mark_changed();
-        }
-        response
-    }
-}
-
-#[derive(Clone, Default)]
-struct TypeAheadState {
-    query: String,
-    last_typed: Option<f64>,
-    highlighted: Option<usize>,
-    labels: Vec<String>,
-    selected: Option<usize>,
-}
-
-fn read_typeahead_input(ui: &mut Ui, state: &mut TypeAheadState) -> bool {
-    if ui.ctx().text_edit_focused() {
-        return false;
-    }
-    let now = ui.input(|i| i.time);
-    if !state.query.is_empty()
-        && state
-            .last_typed
-            .is_some_and(|t| now - t > TYPEAHEAD_TIMEOUT)
-    {
-        state.query.clear();
-        state.last_typed = None;
-    }
-
-    let mut jumped = false;
-
-    let arrow_step = ui.input_mut(|i| {
-        if i.consume_key(Modifiers::NONE, Key::ArrowDown) {
-            1
-        } else if i.consume_key(Modifiers::NONE, Key::ArrowUp) {
-            -1
-        } else {
-            0
-        }
-    });
-    if arrow_step != 0 && !state.labels.is_empty() {
-        let len = state.labels.len() as i32;
-        let next = match state.highlighted.or(state.selected) {
-            Some(idx) => (idx as i32 + arrow_step).rem_euclid(len) as usize,
-            None if arrow_step > 0 => 0,
-            None => state.labels.len() - 1,
+    #[test]
+    fn a_pressed_button_takes_its_room_from_its_neighbours() {
+        let widths = [40.0, 60.0, 50.0];
+        let pressed = |presses: [f32; 3]| -> Vec<f32> {
+            (0..3)
+                .map(|i| {
+                    let (left, right) = squeezed(&widths, &presses, i);
+                    widths[i] + right - left
+                })
+                .collect()
         };
-        state.query.clear();
-        state.last_typed = None;
-        state.highlighted = Some(next);
-        jumped = true;
-    }
-
-    if !state.query.is_empty() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Backspace)) {
-        state.query.pop();
-        if state.query.is_empty() {
-            state.last_typed = None;
-        } else {
-            state.last_typed = Some(now);
-            if let Some(found) = find_prefix_match(&state.labels, &state.query, None) {
-                state.highlighted = Some(found);
-                jumped = true;
-            }
+        assert_eq!(pressed([0.0; 3]), widths);
+        for i in 0..3 {
+            let mut presses = [0.0; 3];
+            presses[i] = 1.0;
+            let now = pressed(presses);
+            let grown = widths[i] * (1.0 + GROUP_EXPANSION);
+            assert!((now[i] - grown).abs() < 0.01, "{i}: {now:?}");
+            let total: f32 = now.iter().sum();
+            assert!(
+                (total - 150.0).abs() < 0.01,
+                "{i}: the group kept its width"
+            );
         }
     }
-
-    let typed: Vec<char> = ui.input(|i| {
-        if i.modifiers.ctrl || i.modifiers.command || i.modifiers.alt {
-            return Vec::new();
-        }
-        i.events
-            .iter()
-            .filter_map(|event| match event {
-                egui::Event::Text(text) => Some(text.chars()),
-                _ => None,
-            })
-            .flatten()
-            .collect()
-    });
-
-    let mut consume_space = false;
-    for ch in typed {
-        if ch == ' ' && !state.query.is_empty() {
-            consume_space = true;
-        }
-        if apply_typeahead_char(state, ch, now) {
-            jumped = true;
-        }
-    }
-    if consume_space {
-        ui.input_mut(|i| {
-            let _ = i.consume_key(Modifiers::NONE, Key::Space);
-        });
-    }
-
-    if !state.query.is_empty()
-        && let Some(last) = state.last_typed
-    {
-        let remaining = (TYPEAHEAD_TIMEOUT - (now - last)).max(TYPEAHEAD_MIN_REPAINT);
-        ui.ctx()
-            .request_repaint_after(Duration::from_secs_f64(remaining));
-    }
-
-    jumped
-}
-
-fn apply_typeahead_char(state: &mut TypeAheadState, ch: char, now: f64) -> bool {
-    if ch.is_control() || (ch == ' ' && state.query.is_empty()) {
-        return false;
-    }
-    let lowered: String = ch.to_lowercase().collect();
-    let candidate = format!("{}{lowered}", state.query);
-    if let Some(found) = find_prefix_match(&state.labels, &candidate, None) {
-        state.query = candidate;
-        state.last_typed = Some(now);
-        state.highlighted = Some(found);
-        return true;
-    }
-    let same_single = !state.query.is_empty() && state.query == lowered;
-    if same_single {
-        let anchor = state.highlighted.or(state.selected);
-        if let Some(found) = find_prefix_match(&state.labels, &state.query, anchor) {
-            state.last_typed = Some(now);
-            state.highlighted = Some(found);
-            return true;
-        }
-    }
-    state.query = candidate;
-    state.last_typed = Some(now);
-    false
-}
-
-fn find_prefix_match(labels: &[String], prefix: &str, start_after: Option<usize>) -> Option<usize> {
-    if labels.is_empty() || prefix.is_empty() {
-        return None;
-    }
-    let start = start_after.map_or(0, |i| (i + 1) % labels.len());
-    (0..labels.len())
-        .map(|offset| (start + offset) % labels.len())
-        .find(|&i| labels[i].starts_with(prefix))
-}
-
-fn lock_vertical_arrows(ui: &Ui, id: Id) {
-    ui.memory_mut(|m| {
-        m.set_focus_lock_filter(
-            id,
-            egui::EventFilter {
-                vertical_arrows: true,
-                ..Default::default()
-            },
-        )
-    });
-}
-
-fn paint_typeahead_badge(ui: &Ui, query: &str) {
-    if query.is_empty() {
-        return;
-    }
-    let p = palette(ui);
-    let painter = ui.painter();
-    let galley = painter.layout_no_wrap(
-        query.to_owned(),
-        FontId::new(11.5, theme::semibold()),
-        Color32::PLACEHOLDER,
-    );
-    let pad = vec2(6.0, 2.0);
-    let size = galley.size() + pad * 2.0;
-    let clip = ui.clip_rect();
-    let rect = Rect::from_min_size(pos2(clip.right() - size.x - 4.0, clip.top() + 4.0), size);
-    painter.rect_filled(rect, 4.0, p.inverse_surface);
-    painter.galley(rect.min + pad, galley, p.inverse_text);
-}
-
-/// A text field at the row's height.
-pub fn field<'t>(text: &'t mut String, hint: &str, width: f32) -> egui::TextEdit<'t> {
-    egui::TextEdit::singleline(text)
-        .hint_text(hint)
-        .desired_width(width)
-        .min_size(vec2(0.0, CONTROL_HEIGHT))
-        .margin(egui::Margin::symmetric(10, 5))
-        .align(egui::Align2::LEFT_CENTER)
-}
-
-/// A slider and its number box, both named by `named` (usually a
-/// [`crate::Row`]'s callback). `egui::Slider` leaves its built-in number box
-/// unnamed, so this pairs a value-less slider with an explicit `DragValue` and
-/// names both.
-pub fn slider<Num: egui::emath::Numeric>(
-    ui: &mut Ui,
-    mut named: impl FnMut(Response) -> Response,
-    value: &mut Num,
-    range: std::ops::RangeInclusive<Num>,
-    suffix: &str,
-) -> Response {
-    let mut number = egui::DragValue::new(value).range(range.clone());
-    if !suffix.is_empty() {
-        number = number.suffix(suffix);
-    }
-    let number = named(ui.add(number));
-    let prev = ui.spacing().slider_width;
-    ui.spacing_mut().slider_width = (ui.available_width() - 8.0).clamp(48.0, 200.0);
-    let bar = named(ui.add(egui::Slider::new(value, range).show_value(false)));
-    ui.spacing_mut().slider_width = prev;
-    bar | number
-}
-
-const SEARCH_HEIGHT: f32 = 38.0;
-const SEARCH_PADDING: i8 = 12;
-const CLEAR_BUTTON_SIZE: f32 = 24.0;
-
-/// A larger search field with a search icon, an accent ring while focused,
-/// and an inline clear button (plus Escape) when non-empty (pinned by
-/// `widgets::tests::a_search_field_clears_from_its_inline_button_and_escape`).
-/// `name` is its accessible name.
-pub fn search_field(
-    ui: &mut Ui,
-    text: &mut String,
-    hint: &str,
-    name: &str,
-    width: f32,
-) -> Response {
-    let p = palette(ui);
-    let id = ui.scope_id().with(("search-field", name));
-    let focused = ui.memory(|m| m.has_focus(id));
-    let mut cleared = false;
-    if focused
-        && !text.is_empty()
-        && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-    {
-        text.clear();
-        cleared = true;
-    }
-    let stroke = if focused {
-        Stroke::new(2.0_f32, p.accent)
-    } else {
-        Stroke::new(1.0_f32, p.edge)
-    };
-    // A Frame adds its stroke outside the margin, so the stroke's width comes
-    // off the margin and the height (pinned by
-    // `widgets::tests::a_search_field_stays_put_when_its_ring_thickens`).
-    let ring = stroke.width as i8;
-    let frame = egui::Frame::new()
-        .fill(p.field)
-        .stroke(stroke)
-        .corner_radius(10.0)
-        .inner_margin(egui::Margin::symmetric(SEARCH_PADDING - ring, 0));
-    let inner_w = width - 2.0 * f32::from(SEARCH_PADDING);
-    frame
-        .show(ui, |ui| {
-            ui.set_width(inner_w);
-            ui.set_height(SEARCH_HEIGHT - 2.0 * stroke.width);
-            ui.horizontal_centered(|ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
-                icons::icon(ui, Icon::Search, 16.0, p.muted);
-                let show_clear = !text.is_empty();
-                let edit_w = if show_clear {
-                    (inner_w - 16.0 - 10.0 - CLEAR_BUTTON_SIZE - 10.0).max(40.0)
-                } else {
-                    f32::INFINITY
-                };
-                let mut edit = ui.add(
-                    egui::TextEdit::singleline(text)
-                        .id(id)
-                        .frame(egui::Frame::NONE)
-                        .font(FontId::proportional(15.0))
-                        .hint_text(hint)
-                        .desired_width(edit_w)
-                        .margin(egui::Margin::symmetric(0, 8))
-                        .align(egui::Align2::LEFT_CENTER),
-                );
-                if show_clear && clear_button(ui).clicked() {
-                    text.clear();
-                    cleared = true;
-                    ui.memory_mut(|m| m.request_focus(id));
-                }
-                if cleared {
-                    edit.mark_changed();
-                }
-                if (focused || edit.has_focus()) && !text.is_empty() {
-                    take_escape(ui, id);
-                }
-                ui.ctx()
-                    .accesskit_node_builder(edit.id, |node| node.set_label(name));
-                edit
-            })
-            .inner
-        })
-        .inner
-}
-
-/// Keeps Escape from surrendering focus while `search_field` has text so the
-/// first Escape clears the query and a second Escape leaves the field, without
-/// overwriting `TextEdit`'s arrow-key focus locks (pinned by
-/// `widgets::tests::a_non_empty_search_field_keeps_arrow_keys`).
-fn take_escape(ui: &Ui, id: egui::Id) {
-    ui.memory_mut(|m| {
-        m.set_focus_lock_filter(
-            id,
-            egui::EventFilter {
-                tab: false,
-                horizontal_arrows: true,
-                vertical_arrows: true,
-                escape: true,
-            },
-        )
-    });
-}
-
-/// Inline clear button inside [`search_field`]: 24 x 24 hit target, muted at
-/// rest and brightening on hover.
-fn clear_button(ui: &mut Ui) -> Response {
-    let p = palette(ui);
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(CLEAR_BUTTON_SIZE, CLEAR_BUTTON_SIZE), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Clear search"));
-    if ui.is_rect_visible(rect) {
-        let painter = ui.painter();
-        if response.hovered() {
-            painter.rect_filled(rect, 6.0, p.pressed);
-        }
-        let color = if response.hovered() { p.text } else { p.muted };
-        let half = 4.0;
-        let c = rect.center();
-        let stroke = Stroke::new(1.5_f32, color);
-        painter.line_segment(
-            [pos2(c.x - half, c.y - half), pos2(c.x + half, c.y + half)],
-            stroke,
-        );
-        painter.line_segment(
-            [pos2(c.x + half, c.y - half), pos2(c.x - half, c.y + half)],
-            stroke,
-        );
-        if response.has_focus() {
-            paint_focus_ring(painter, rect, 6.0, p);
-        }
-    }
-    response.on_hover_text("Clear (Esc)")
 }

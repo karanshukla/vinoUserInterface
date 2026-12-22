@@ -7,16 +7,19 @@ use egui::{
     UiBuilder, WidgetInfo, pos2, vec2,
 };
 
-use super::{CONTROL_HEIGHT, LABEL_MIN, NARROW, ROW_PADDING, Tone, paint_focus_ring, palette};
-use crate::theme;
+use super::{
+    CONTROL_HEIGHT, LABEL_MIN, NARROW, ROW_PADDING, Tone, faded, lerp_color, paint_chevron,
+    paint_focus_ring, palette,
+};
+use crate::theme::{self, motion, shape};
 
 /// Between a row's label and the control beside it.
 const CONTROL_GAP: f32 = 16.0;
 /// Between a row's label and the controls stacked under it.
 const STACK_GAP: f32 = 10.0;
-/// Left accent bar and horizontal inset for a tinted row (inline confirmation).
-const TINT_BAR: f32 = 3.0;
-const TINT_INSET: f32 = 12.0;
+/// Horizontal inset and corner of a tinted row (inline confirmation).
+const TINT_INSET: f32 = 14.0;
+const TINT_CORNER: f32 = shape::MEDIUM;
 /// A row's content and its label are never laid out narrower than these.
 const MIN_CONTENT_WIDTH: f32 = 40.0;
 const MIN_LABEL_WIDTH: f32 = 80.0;
@@ -144,7 +147,7 @@ impl<'a> Row<'a> {
             }
             Some(shown.id)
         };
-        show_row(ui, self.tint, self.tone, &estimate, label, control)
+        show_row(ui, self.tint, &estimate, label, control)
     }
 
     /// A row whose left side is drawn by `label` instead of a title: a path
@@ -156,14 +159,7 @@ impl<'a> Row<'a> {
         label: impl FnOnce(&mut Ui) -> Option<Id>,
         control: impl FnOnce(&mut Ui, &dyn Fn(Response) -> Response) -> R,
     ) -> R {
-        show_row(
-            ui,
-            self.tint,
-            self.tone,
-            &|_, _| CONTROL_HEIGHT,
-            label,
-            control,
-        )
+        show_row(ui, self.tint, &|_, _| CONTROL_HEIGHT, label, control)
     }
 }
 
@@ -188,7 +184,6 @@ type RowContent<R> = (R, Option<Id>, f32);
 fn show_row<R>(
     ui: &mut Ui,
     tint: Option<Color32>,
-    tone: Tone,
     estimate: &dyn Fn(&Ui, f32) -> f32,
     label: impl FnOnce(&mut Ui) -> Option<Id>,
     control: impl FnOnce(&mut Ui, &dyn Fn(Response) -> Response) -> R,
@@ -235,16 +230,9 @@ fn show_row<R>(
     );
     let painter = ui.painter();
     if let Some(tint) = tint {
-        painter.set(bg, Shape::rect_filled(rect, 0.0, tint));
-        let bar_color = match tone {
-            Tone::Warn => p.warn,
-            Tone::Error => p.error,
-            Tone::Info | Tone::Neutral => p.accent,
-        };
-        painter.rect_filled(
-            Rect::from_min_size(rect.min, vec2(TINT_BAR, rect.height())),
-            0.0,
-            bar_color,
+        painter.set(
+            bg,
+            Shape::rect_filled(rect.shrink2(vec2(0.0, 1.0)), TINT_CORNER, tint),
         );
     }
     if !first {
@@ -269,8 +257,11 @@ fn stacks(row_width: f32, content_width: f32, last_control_width: Option<f32>) -
 }
 
 /// The label, then the controls under it. They are laid out from the right,
-/// as beside the label, so they keep their order: in a box as wide as they
-/// were last frame, pushed to the left edge.
+/// as beside the label, so they keep their order: in a box as wide as the
+/// row, whose right edge is as far in as they were wide last frame. So they
+/// start at the left edge, and one that takes the room there is, as a slider
+/// does, still sees all of it (pinned by
+/// `widgets::tests::a_stacked_slider_keeps_its_width_as_its_number_is_edited`).
 fn stacked_row<R>(
     ui: &mut Ui,
     space: &RowSpace,
@@ -298,12 +289,15 @@ fn stacked_row<R>(
     let label_height = label_ui.min_rect().height().max(0.0);
     let gap = if label_height > 0.0 { STACK_GAP } else { 0.0 };
     let control_top = space.top + ROW_PADDING.y + label_height + gap;
-    let box_width = last_control_width
+    let controls_width = last_control_width
         .filter(|width| *width > 0.0)
         .map_or(space.content_width, |width| width.min(space.content_width));
     let control_rect = Rect::from_min_max(
-        pos2(space.left - WRAP_SLACK, control_top),
-        pos2(space.left + box_width, control_top + CONTROL_HEIGHT),
+        pos2(
+            space.left + controls_width - space.content_width - WRAP_SLACK,
+            control_top,
+        ),
+        pos2(space.left + controls_width, control_top + CONTROL_HEIGHT),
     );
     let mut control_ui = ui.new_child(
         UiBuilder::new()
@@ -449,7 +443,8 @@ pub fn group_section<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 /// A hairline-bordered progressive disclosure section (closed by default) for
-/// secondary or advanced controls (pinned by
+/// secondary or advanced controls. It opens and closes over a moment, and
+/// returns the body's result while any of it shows (pinned by
 /// `widgets::tests::a_disclosure_toggles_its_body_open_and_closed`).
 pub fn disclosure<R>(
     ui: &mut Ui,
@@ -468,6 +463,9 @@ pub fn disclosure<R>(
     }
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
+    response
+        .ctx
+        .accesskit_node_builder(response.id, |node| node.set_expanded(open));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         painter.hline(
@@ -475,21 +473,16 @@ pub fn disclosure<R>(
             rect.top(),
             Stroke::new(1.0_f32, p.rule),
         );
-        let color = if open || response.hovered() {
-            p.text
-        } else {
-            p.muted
-        };
-        let cx = rect.left() + 6.0;
-        let cy = rect.center().y;
-        let open_t = theme::animate_spatial(ui.ctx(), id.with("chevron"), open);
-        let angle = open_t * std::f32::consts::FRAC_PI_2;
-        let (sin, cos) = angle.sin_cos();
-        let rot = |dx: f32, dy: f32| pos2(cx + dx * cos - dy * sin, cy + dx * sin + dy * cos);
-        let chevron = Stroke::new(1.6_f32, color);
-        let tip = rot(2.0, 0.0);
-        painter.line_segment([rot(-2.0, -3.5), tip], chevron);
-        painter.line_segment([tip, rot(-2.0, 3.5)], chevron);
+        let hover_t = theme::animate_effect(
+            ui.ctx(),
+            id.with("hover"),
+            open || (response.hovered() && enabled),
+        );
+        let color = faded(lerp_color(p.muted, p.text, hover_t), enabled);
+        let turn = theme::animate_spatial(ui.ctx(), id.with("chevron"), open);
+        let angle = (turn - 1.0) * std::f32::consts::FRAC_PI_2;
+        let at = pos2(rect.left() + 6.0, rect.center().y);
+        paint_chevron(painter, at, 8.0, angle, color);
         let galley = painter.layout_no_wrap(
             label.to_owned(),
             FontId::new(13.0, theme::semibold()),
@@ -498,22 +491,91 @@ pub fn disclosure<R>(
         let text_y = rect.center().y - galley.size().y / 2.0;
         painter.galley(pos2(rect.left() + 18.0, text_y), galley, color);
         if response.has_focus() {
-            paint_focus_ring(painter, rect, 4.0, p);
+            paint_focus_ring(painter, rect, shape::SMALL, p);
         }
     }
-    if open {
-        let out = ui
-            .scope(|ui| {
-                ui.add_space(4.0);
-                let out = body(ui);
-                ui.add_space(8.0);
-                out
-            })
-            .inner;
-        Some(out)
-    } else {
-        None
+    expandable(ui, id, open, |ui| {
+        ui.add_space(4.0);
+        let out = body(ui);
+        ui.add_space(8.0);
+        out
+    })
+}
+
+/// Content that slides open and shut under whatever opens it, pushing what is
+/// below out of the way; `None` once it is shut. For an [`expander`] of your
+/// own, `id` must be the same every frame (pinned by
+/// `widgets::tests::expandable_content_takes_its_room_gradually`).
+pub fn expandable<R>(ui: &mut Ui, id: Id, open: bool, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+    let shown = theme::animate_spatial(ui.ctx(), id.with("expand"), open).clamp(0.0, 1.0);
+    if shown <= 0.0 && !open {
+        return None;
     }
+    let height_id = id.with("expanded height");
+    let last_height = ui.data(|d| d.get_temp::<f32>(height_id));
+    // The gap above it opens with it, or the first frame would jump by it.
+    ui.add_space(-ui.spacing().item_spacing.y * (1.0 - shown));
+    let area = ui.available_rect_before_wrap();
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .id_salt(id.with("expandable"))
+            .max_rect(Rect::from_min_size(
+                area.min,
+                vec2(area.width(), f32::INFINITY),
+            ))
+            .layout(Layout::top_down(Align::Min)),
+    );
+    child.set_width(area.width());
+    if shown < 1.0 {
+        let visible = last_height.unwrap_or(0.0) * shown;
+        let clip =
+            Rect::from_min_size(area.min, vec2(area.width(), visible)).expand2(vec2(8.0, 0.0));
+        child.shrink_clip_rect(clip);
+    }
+    let out = add(&mut child);
+    let height = child.min_rect().height();
+    ui.data_mut(|d| d.insert_temp(height_id, height));
+    ui.allocate_rect(
+        Rect::from_min_size(area.min, vec2(area.width(), height * shown)),
+        Sense::hover(),
+    );
+    Some(out)
+}
+
+/// The round button that opens and shuts something below it, its chevron
+/// turning over. Read as "Expand" or "Collapse" and `name`; see
+/// [`expandable`] for the something.
+pub fn expander(ui: &mut Ui, open: bool, name: &str) -> Response {
+    let p = palette(ui);
+    let enabled = ui.is_enabled();
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(CONTROL_HEIGHT, CONTROL_HEIGHT), Sense::click());
+    let verb = if open { "Collapse" } else { "Expand" };
+    let label = format!("{verb} {name}");
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, &label));
+    response
+        .ctx
+        .accesskit_node_builder(response.id, |node| node.set_expanded(open));
+    if ui.is_rect_visible(rect) {
+        let ctx = ui.ctx();
+        let hovered = response.hovered() && enabled;
+        let hover_t = theme::animate_effect(ctx, response.id.with("hover"), hovered);
+        let press_t = motion::press(ctx, &response);
+        let turn = theme::animate_spatial(ctx, response.id.with("turn"), open);
+        let round = shape::full(CONTROL_HEIGHT);
+        let radius = shape::morph(round, shape::SMALL, press_t, CONTROL_HEIGHT);
+        let over = lerp_color(p.field, p.pressed, press_t);
+        let fill = lerp_color(Color32::TRANSPARENT, over, hover_t);
+        let color = lerp_color(p.muted, p.text, hover_t.max(turn));
+        let painter = ui.painter();
+        painter.rect_filled(rect, radius, fill);
+        let angle = turn * std::f32::consts::PI;
+        paint_chevron(painter, rect.center(), 8.0, angle, faded(color, enabled));
+        if response.has_focus() {
+            paint_focus_ring(painter, rect.expand(2.0), radius + 2.0, p);
+        }
+    }
+    response.on_hover_text(label)
 }
 
 #[cfg(test)]

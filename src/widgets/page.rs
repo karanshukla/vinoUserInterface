@@ -41,6 +41,7 @@ pub fn page_scroll<R>(
 ) -> R {
     let p = palette(ui);
     let scrolled = egui::ScrollArea::vertical()
+        .animated(!crate::theme::still(ui.ctx()))
         .auto_shrink([false, false])
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
         .scroll_source(egui::scroll_area::ScrollSource {

@@ -78,6 +78,14 @@ fn readme_pictures() {
         &render(Theme::Light, Page::Widgets, 960.0, 900.0),
         "widgets-light",
     );
+    save(
+        &render(Theme::Dark, Page::Controls, 960.0, 760.0),
+        "controls-dark",
+    );
+    save(
+        &render(Theme::Light, Page::Controls, 960.0, 760.0),
+        "controls-light",
+    );
     let half = (1366.0 - 8.0) / 2.0;
     save(
         &side_by_side(

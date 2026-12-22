@@ -14,6 +14,10 @@ use egui::{
 };
 
 mod desktop;
+pub mod motion;
+pub mod shape;
+
+pub use motion::{Spring, spring, spring_from};
 
 pub use desktop::{
     KdeHeader, TEXT_SCALE, desktop_preference, desktop_text_scale, follow_desktop, kde_header,
@@ -276,8 +280,12 @@ fn fallback_chain(first: &str, stock: &[String]) -> Vec<String> {
 
 /// A pressed control's, and a keyboard focus's, accent ring.
 const FOCUS_RING: f32 = 2.0;
-const CONTROL_CORNER: CornerRadius = CornerRadius::same(8);
-const POPUP_CORNER: CornerRadius = CornerRadius::same(10);
+const CONTROL_CORNER: CornerRadius = CornerRadius::same(10);
+const POPUP_CORNER: CornerRadius = CornerRadius::same(shape::LARGE as u8);
+/// Between a menu's edge and its items. With [`CONTROL_CORNER`] it makes
+/// [`POPUP_CORNER`], so an item's corners follow the menu's (pinned by
+/// `tests::a_menus_corners_wrap_its_items`).
+const MENU_MARGIN: i8 = 6;
 
 fn visuals(p: &Palette, base: Visuals) -> Visuals {
     let mut v = base;
@@ -371,14 +379,14 @@ pub fn apply(ctx: &egui::Context) {
             .insert(TextStyle::Small, FontId::proportional(12.5));
         style
             .text_styles
-            .insert(TextStyle::Heading, FontId::new(22.0, bold()));
+            .insert(TextStyle::Heading, FontId::new(24.0, bold()));
         style
             .text_styles
             .insert(TextStyle::Monospace, FontId::monospace(12.5));
         style.spacing.item_spacing = egui::vec2(8.0, 8.0);
         style.spacing.button_padding = egui::vec2(12.0, 6.0);
         style.spacing.interact_size.y = 30.0;
-        style.spacing.menu_margin = egui::Margin::same(4);
+        style.spacing.menu_margin = egui::Margin::same(MENU_MARGIN);
         style.spacing.combo_width = 200.0;
         style.spacing.scroll = egui::style::ScrollStyle {
             bar_width: crate::widgets::SCROLL_BAR,
@@ -400,34 +408,29 @@ pub fn still(ctx: &egui::Context) -> bool {
     ctx.global_style().animation_time == 0.0
 }
 
-/// Duration for colour, fill and opacity transitions (no overshoot).
+/// Seconds a colour, fill or opacity change takes, for [`animate_value`].
 pub const MOTION_EFFECTS: f32 = 0.09;
 
-/// Duration for spatial state changes: corner morphs, switch slides, active bars.
+/// Seconds a change of place or shape takes, for [`animate_value`].
 pub const MOTION_SPATIAL: f32 = 0.16;
 
-/// Smoothly transitions a colour/opacity state (pinned by
+/// A colour or opacity between off (0) and on (1). Stays between them, so it
+/// can mix colours (pinned by
 /// `tests::motion_helpers_snap_immediately_when_still`).
 pub fn animate_effect(ctx: &egui::Context, id: egui::Id, active: bool) -> f32 {
-    if still(ctx) {
-        f32::from(active)
-    } else {
-        ctx.animate_bool_with_time(id, active, MOTION_EFFECTS)
-    }
+    spring(ctx, id, f32::from(active), Spring::EFFECTS).clamp(0.0, 1.0)
 }
 
-/// Smoothly transitions a spatial state such as corner radius or indicator
-/// position (pinned by `tests::motion_helpers_snap_immediately_when_still`).
+/// A place or shape between off (0) and on (1), such as a corner radius or an
+/// indicator's position. Passes its target by a little before it settles
+/// (pinned by `theme::motion::tests::effects_never_pass_their_target_and_spatial_springs_do`),
+/// so clamp it where past the end makes no sense.
 pub fn animate_spatial(ctx: &egui::Context, id: egui::Id, active: bool) -> f32 {
-    if still(ctx) {
-        f32::from(active)
-    } else {
-        ctx.animate_bool_with_time(id, active, MOTION_SPATIAL)
-    }
+    spring(ctx, id, f32::from(active), Spring::SPATIAL)
 }
 
-/// Smoothly interpolates a scalar value over `duration`, or snaps immediately
-/// when reduced motion is active (pinned by
+/// A value on its way to `target` over `duration` seconds, at an even pace.
+/// [`spring`] looks better for anything that moves (pinned by
 /// `tests::motion_helpers_snap_immediately_when_still`).
 pub fn animate_value(ctx: &egui::Context, id: egui::Id, target: f32, duration: f32) -> f32 {
     if still(ctx) {
@@ -554,6 +557,8 @@ pub(crate) mod tests {
             );
             let tonal = contrast(p.text, p.tonal_fill);
             assert!(tonal >= 4.5, "{theme:?}: tonal button text is {tonal:.2}:1");
+            let choice = contrast(p.muted, p.tonal_fill);
+            assert!(choice >= 4.5, "{theme:?}: a choice's text is {choice:.2}:1");
             let destructive = contrast(p.danger_text, p.danger);
             assert!(
                 destructive >= 4.5,
@@ -647,5 +652,11 @@ pub(crate) mod tests {
         assert_eq!(animate_spatial(&ctx, id, true), 1.0);
         assert_eq!(animate_spatial(&ctx, id, false), 0.0);
         assert_eq!(animate_value(&ctx, id, 0.75, MOTION_SPATIAL), 0.75);
+        assert_eq!(spring_from(&ctx, id, 0.0, 9.0, Spring::SPATIAL), 9.0);
+    }
+
+    #[test]
+    fn a_menus_corners_wrap_its_items() {
+        assert_eq!(CONTROL_CORNER.nw + MENU_MARGIN as u8, POPUP_CORNER.nw);
     }
 }

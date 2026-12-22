@@ -88,11 +88,11 @@ Retrieve the active theme palette with `theme::palette(ctx)`.
 | `kinds` | Data series for share bars |
 
 - Keep defaults quiet (muted or neutral) so active, warning, and error states stand out.
-- Reserve green for active, selected, or completed states—never for primary buttons or decoration.
+- Reserve green for active, selected, or completed states, never for primary buttons or decoration.
 - Use amber for actionable warnings and red for errors. Unactionable notes belong in muted text; informational labels like "Beta" use a neutral `tag`.
 - Keep colour definitions in `Palette` with contrast tests rather than hardcoding colours in apps.
 - App logos and `file_tile::file` render on ink tiles with a white mark and fixed format accent colour, paired with distinct shapes per format (`cargo test contrast`).
-- Limit shadows to menus, popups, and floating toasts; keep other surfaces flat with hairline dividers.
+- Limit shadows to menus, popups, dialogs, and floating toasts; keep other surfaces flat with hairline dividers.
 
 ### Typography
 
@@ -100,8 +100,9 @@ Use Inter for UI copy and JetBrains Mono exclusively for file paths and commands
 
 | Element | Size | Weight | Widget |
 |---|---|---|---|
-| Page title | 22 | Bold | `title` |
-| Metric figure | 22 | Bold | `stat` |
+| Page title | 24 | Bold | `title` |
+| Metric figure | 24 | Bold | `stat` |
+| Dialog title | 18 | Bold | `Dialog` |
 | Header window title | 16 | Semibold | `window_title` |
 | Row title | 14 | Medium | `Row` |
 | Body text | 14 | Regular | `ui.label` |
@@ -113,27 +114,52 @@ Use Inter for UI copy and JetBrains Mono exclusively for file paths and commands
 
 ### Sizing and spacing
 
-Use spacing steps from `2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 28` (default `8`). Standard control height is `CONTROL_HEIGHT` (`30`), and `SMALL_HEIGHT` (`26`) for compact rows and banners.
+Use spacing steps from `2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 28` (default `8`). Standard control height is `CONTROL_HEIGHT` (`30`), and `SMALL_HEIGHT` (`26`) for compact rows and banners. `Button::large` (`LARGE_HEIGHT`, `40`) is for the one action a view exists for, such as Play.
 
 Interactive targets must be at least 24 x 24 px or adequately spaced per WCAG 2.5.8 (`tests/a11y.rs`).
+
+### Shape
+
+Corner radii come from `theme::shape`. Never write a radius by hand.
+
+| Token | Radius | Used for |
+|---|---|---|
+| `EXTRA_SMALL` | 4 | Where two joined buttons meet |
+| `SMALL` | 8 | A pressed button, focus rings |
+| `MEDIUM` | 12 | Tiles, tinted rows |
+| `LARGE` | 16 | Banners, toasts, menus |
+| `LARGE_INCREASED` | 20 | Cards, a selected tile |
+| `EXTRA_LARGE` | 28 | Dialogs |
+| `full(height)` | Half the height | Buttons, chips, tags, navigation, sliders, search |
+
+Shape shows state: a button is round at rest and squares up when pressed, and a picked chip, tile, or swatch has a different corner from the others. Use `shape::morph` with a spring for a custom control that does the same.
 
 ## Component selection
 
 | Use case | Widget | Avoid |
 |---|---|---|
 | On/off setting | `switch` inside `Row` | Checkbox |
+| Any of a list, or agreeing to something in a dialog | `checkbox` | `switch` |
 | Few short mutually exclusive row options | `segmented` | Radio buttons or combo box |
 | Mutually exclusive filters or view modes | `button_group` | Multiple `toggle_chip`s or combo box |
+| Few long options worth reading side by side | `radio_group` | `segmented` with cut-off labels |
 | Many or long options | `combo` (supports type-ahead search while open) | `segmented` |
-| Text input | `field` | |
+| Picking an image, a style, or a color | `Tile`, `swatch` | Hand-painted buttons |
+| Short text input | `field` | |
+| Several lines, a password, or text that can be wrong | `TextField` | Raw `egui::TextEdit`, an error in a toast |
 | Primary view action (at most one per view) | `Button::primary` | Multiple primary buttons |
 | Contextual recommended action | `Button::tonal` | Extra `Button::primary` buttons |
 | Action with alternate modes | `split_button` | Button beside separate `segmented` |
 | Secondary / low-emphasis actions | `Button::secondary` / `Button::ghost` | |
 | Destructive action | `Button::destructive` in inline confirmation | Exposed red button |
 | Icon-only action | `icon_button` with accessible label | Bare clickable `icons::icon` |
+| Icon-only on/off (mute, pin) | `toggle_button` | `icon_button` that swaps icons |
+| Button whose work is running | `Button::busy(true)` | A disabled button beside a spinner |
+| Item in a popup or context menu | `MenuItem`, `menu_rule` between groups | `ui.button` |
+| Editing one thing without leaving the page | `Dialog` with `dialog_actions`, and `holds_work()` when a click outside would lose typing | A page for one field |
 | Short status text | `chip` (muted default; amber/red for warn/error) | Status dots or green "OK" pills |
 | Indeterminate wait | `spinner` paired with text | Standalone spinner or animated ellipsis |
+| Empty view waiting for its first content | `loader` above text | A large `spinner` |
 | Determinate progress | `progress` bar with numeric help text | Spinner |
 | List filtering | `toggle_chip` | Switches |
 | Static metadata label (Beta, PDF) | `tag` (neutral) | `chip` or amber tag |
@@ -142,11 +168,14 @@ Interactive targets must be at least 24 x 24 px or adequately spaced per WCAG 2.
 | Persistent page condition / note | `banner` (`Tone::Warn`, `Error`, or `Info`) | Modal dialog or toast |
 | Transient feedback (`"Saved."`, export result) | `toast` / `toast_action` | Layout-shifting inline banner |
 | Secondary detail / preview | `hover_card` / `hover_card_text` | Navigating to another page or modal |
-| Numeric range setting | `slider` inside `Row` (with `named`) | Raw `egui::Slider` |
+| Numeric range setting | `Slider` (or `slider`) inside `Row` (with `named`) | Raw `egui::Slider` |
+| Seeking, volume | `Slider` with `number(false)` and a `key_step`, acting on `let_go` | A hand-painted track |
 | Copy to clipboard | `copy_button` | Per-app clipboard state |
 | Secondary / advanced options | `disclosure` | Extra page or modal |
+| Options that belong to one row's switch | `expander` in the row, `expandable` under it | `disclosure` |
+| A box in a grid of them, a preview | `card` | `card` around settings rows |
 | Empty list with action | `empty_state` | Hero block |
-| Hairline list selection | `paint_list_row` + `paint_list_end` | Rounded row cards |
+| Hairline list selection | `paint_list_row` + `paint_list_end` | A card per row |
 | Page navigation | `nav_item` (wide) / `tab` (narrow) | Showing both at once |
 
 Reserve icons for icon-only buttons, sidebar navigation, standard UI actions, and file tiles; avoid decorative icons on headings or labels. Warning and error banners/toasts include icons so state is not colour-only; info banners/toasts omit icons. Only display counts where actionable (such as filter chips).
@@ -159,7 +188,7 @@ Place related settings in a borderless `group` of `Row` widgets under a `group_l
 - Pass each row's control through the closure's `named` callback so screen readers announce it with the row's title (`switch` takes its name directly).
 - Wrap non-row content inside a group (like stat strips) in `group_section`.
 - Rows lay out controls right-to-left (first added is rightmost) and preserve that order when stacked vertically.
-- Tinted rows (such as inline destructive confirmations) use a left accent bar matching `banner`.
+- Tinted rows (such as inline destructive confirmations) are rounded and inset, like `banner`.
 
 ### Sidebar and narrow header
 
@@ -176,7 +205,7 @@ Call `window::drag` on bars, headers, and sidebar brand areas before interactive
 ## Patterns
 
 - **Apply changes immediately:** Switches apply on toggle and text fields on focus loss; avoid Save buttons.
-- **Confirm destructive actions inline:** Tint the row with `error_tint`, set `Tone::Error` help text explaining the consequence, and swap to `Button::destructive` plus `Button::ghost` Cancel.
+- **Confirm destructive actions inline:** Tint the row with `error_tint`, set `Tone::Error` help text explaining the consequence, and swap to `Button::destructive` plus `Button::ghost` Cancel. Use `confirm` only where there is no row to swap, such as a delete from a context menu.
 - **Keep app status in one place:** Show overall state in one live `chip` at the bottom of the sidebar, and per-setting state in its row.
 - **Use words before spinners:** Show a `spinner` only alongside text during genuine indeterminate waits, never alone. Use `progress` for measurable work.
 - **Follow desktop preferences:** Call `theme::install` at startup and `theme::follow_desktop` on window focus gain. Do not add an in-app theme toggle.
@@ -200,14 +229,20 @@ Tray menus use desktop icon theme names from `tray::MenuIcon` (`-symbolic` names
 
 ## Motion
 
-- Use `theme::animate_effect` (`MOTION_EFFECTS`) for hover and focus state transitions, and `theme::animate_spatial` (`MOTION_SPATIAL`) or `theme::animate_value` for switches, corner morphs, tabs, disclosures, and `progress`.
-- Avoid pulsing, glowing, blinking, bouncing, animated dots, cycling ellipses, or shimmer placeholders.
-- Check `theme::still` in custom animations so desktop reduced-motion disables animation and freezes `spinner`.
+Motion runs on springs with Material 3 Expressive's stiffness and damping. A spring keeps its speed when its target changes, so a control that is clicked twice quickly doesn't jump.
+
+- Use `theme::animate_effect` for colour and opacity. It never passes its target.
+- Use `theme::animate_spatial` for position, size, and corners. It passes its target slightly and settles, so clamp it where going past the end would show.
+- Use `theme::spring` to follow a value and `theme::spring_from` for something that enters, with `Spring::FAST_SPATIAL` for small controls and `Spring::SPATIAL` for the rest.
+- Animate in response to input or a change of state. Avoid pulsing, glowing, blinking, animated dots, cycling ellipses, or shimmer placeholders. Only `spinner` and `loader` move on their own.
+- Every spring lands at once under desktop reduced motion. Check `theme::still` in animations that don't use one.
+- `progress` redraws only when its value changes, and `spinner` at 10 frames a second. Keep to that: these apps run on battery.
 
 ## Accessibility
 
 - Text meets 4.5:1 contrast and control boundaries meet 3:1 against every background (`cargo test contrast`).
 - Every interactive control needs an accessible role, label, and keyboard focus path (`tests/a11y.rs`).
+- `Slider`, `segmented`, `radio_group`, and `button_group` move with the arrow keys; `MenuItem`s take Down as soon as the menu opens.
 - Hide decorative visuals with `a11y::decorative` and disambiguate repeated action buttons with `a11y::for_what`.
 
 ## UI copy
