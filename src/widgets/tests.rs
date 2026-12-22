@@ -1532,3 +1532,102 @@ fn a_field_with_an_error_stays_beside_its_label() {
     assert!(label.right() < field.left(), "{label} {field}");
     assert_eq!(field.width(), 200.0);
 }
+
+fn primary(pos: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+/// A row whose way back to the default comes and goes with the value.
+fn resettable_slider() -> Harness<'static, (bool, u32)> {
+    themed(50, |ui, value: &mut u32| {
+        Row::new("Threshold").show(ui, |ui, named| {
+            if *value != 50 {
+                ui.add(Button::ghost("Default").small());
+            }
+            Slider::new(value, 0..=100).show(ui, named);
+        });
+    })
+}
+
+#[test]
+fn a_drag_goes_on_when_a_control_appears_beside_the_slider() {
+    let mut h = resettable_slider();
+    h.run();
+    let from = h
+        .get_by_role_and_label(Role::Slider, "Threshold")
+        .rect()
+        .center();
+    h.hover_at(from);
+    h.event(primary(from, true));
+    h.run_steps(2);
+    let mut seen = Vec::new();
+    for dx in [10.0, 20.0, 30.0, 40.0] {
+        h.hover_at(from + vec2(dx, 0.0));
+        h.run_steps(3);
+        seen.push(h.state().1);
+    }
+    assert_eq!(seen, [55, 60, 65, 70]);
+}
+
+#[test]
+fn a_slider_keeps_the_keyboard_when_a_control_appears_beside_it() {
+    let mut h = resettable_slider();
+    h.get_by_role_and_label(Role::Slider, "Threshold").focus();
+    h.run();
+    for value in [51, 52, 53] {
+        h.key_press(egui::Key::ArrowRight);
+        h.run();
+        assert_eq!(h.state().1, value);
+    }
+}
+
+#[test]
+fn taking_hold_of_the_handle_moves_nothing() {
+    let mut h = slider_harness();
+    let rect = h.get_by_label("Volume").rect();
+    let beside = rect.center() + vec2(6.0, 0.0);
+    h.hover_at(beside);
+    h.event(primary(beside, true));
+    h.run_steps(2);
+    assert_eq!(h.state().1.0, 50);
+    h.hover_at(beside + vec2(20.0, 0.0));
+    h.run_steps(2);
+    assert_eq!(h.state().1.0, 60, "moved as far as the pointer did");
+}
+
+#[test]
+fn a_click_on_the_track_is_let_go_of_once_at_the_release() {
+    let mut h = slider_harness();
+    let pos = h.get_by_label("Volume").rect().left_center() + vec2(150.0, 0.0);
+    h.hover_at(pos);
+    h.event(primary(pos, true));
+    h.run_steps(3);
+    assert_eq!(h.state().1.0, 76);
+    assert_eq!(h.state().1.1, 0, "still held");
+    h.event(primary(pos, false));
+    h.run_steps(3);
+    assert_eq!(h.state().1.1, 1);
+}
+
+#[test]
+fn a_drag_without_a_step_lands_on_round_numbers() {
+    let mut h = themed(50.0_f32, |ui, ms: &mut f32| {
+        let slider = Slider::new(ms, 50.0..=1000.0).name("Debounce");
+        ui.add(slider.number(false).width(200.0));
+    });
+    let start = h.get_by_label("Debounce").rect().left_center();
+    h.hover_at(start);
+    h.event(primary(start, true));
+    h.run_steps(2);
+    for x in 1..200 {
+        h.hover_at(start + vec2(x as f32, 0.0));
+        h.run_steps(1);
+        let ms = h.state().1;
+        assert_eq!(ms % 5.0, 0.0, "{ms} at {x}");
+    }
+}
