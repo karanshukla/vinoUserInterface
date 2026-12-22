@@ -23,6 +23,8 @@ pub use desktop::{
     KdeHeader, TEXT_SCALE, desktop_preference, desktop_text_scale, follow_desktop, kde_header,
     reduced_motion, text_scale,
 };
+#[cfg(feature = "overlay")]
+pub(crate) use desktop::{forced_theme, theme_of_scheme};
 
 /// One theme's colours.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -223,7 +225,7 @@ pub fn mono() -> FontFamily {
 /// Each family's font first, then Inter Regular, then egui's stock fonts for
 /// the glyphs the Latin subsets lack (pinned by
 /// `tests::every_family_is_installed_with_the_stock_fonts_behind_it`).
-fn fonts() -> FontDefinitions {
+pub(crate) fn fonts() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     for (name, bytes) in [
         (

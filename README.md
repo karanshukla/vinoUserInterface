@@ -109,6 +109,7 @@ cargo run --example gallery
 | `a11y` | Accessibility helpers for headings, tabs, list boxes, live regions, and labels |
 | `window` | Client-side title bar and resize handles |
 | `about`, `update` | Shared About page and on-demand update checker/installer row |
+| `overlay` (feature `overlay`) | Live captions and a dictation pill for a layer-shell surface, drawn on the CPU with no window or GPU |
 | `family`, `tray` | App catalog, website links, and symbolic tray icon names (no egui dependency) |
 
 <p align="center">

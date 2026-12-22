@@ -227,6 +227,17 @@ Tray menus use desktop icon theme names from `tray::MenuIcon` (`-symbolic` names
 - Omit icons on checkable, radio, and homogeneous list items.
 - End every tray menu with `MenuIcon::Quit`. Keep links to other vinoPilot apps on the About page, not in tray menus.
 
+## Overlays
+
+An overlay sits over other apps' windows and lets clicks through: live captions (`overlay::CaptionCard`) and the dictation pill (`overlay::pill`). The app owns the layer-shell surface and `overlay::Surface` draws into its buffer, so a static binary can use it.
+
+![Captions and the dictation pill in both themes, over a light and dark checkerboard](docs/images/overlay.png)
+
+- Follow the desktop's light or dark, and change with it while the overlay is up.
+- Keep the backdrop 90 % opaque. The text holds 4.5:1 over black and over white.
+- Show words that may still change in muted text.
+- Put nothing clickable in an overlay, and say state in words as well as colour.
+
 ## Motion
 
 Motion runs on springs with Material 3 Expressive's stiffness and damping. A spring keeps its speed when its target changes, so a control that is clicked twice quickly doesn't jump.

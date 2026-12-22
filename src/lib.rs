@@ -25,6 +25,8 @@
 //! - [`window`]: the app's own title bar, for a window opened without the
 //!   desktop's: minimise, maximise and close, a header to drag the window by,
 //!   and edges to resize it from.
+//! - `overlay` (the `overlay` feature): captions and a dictation pill for a
+//!   surface over other windows, drawn without a window or a GPU.
 //!
 //! Three modules need no egui, for the tray processes, which build with
 //! `default-features = false`:
@@ -61,6 +63,8 @@ pub mod icons;
 pub mod input;
 #[cfg(feature = "egui")]
 pub mod logo;
+#[cfg(feature = "overlay")]
+pub mod overlay;
 #[cfg(feature = "egui")]
 pub mod theme;
 #[cfg(feature = "egui")]
