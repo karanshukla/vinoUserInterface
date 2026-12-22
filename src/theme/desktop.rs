@@ -88,12 +88,17 @@ fn from_gdbus(reply: &str) -> String {
 /// portal instead. `VINO_UI_THEME=light|dark` overrides it, for screenshots
 /// on a desktop without a portal.
 pub fn desktop_preference() -> Option<Theme> {
+    forced_theme().or_else(|| {
+        parse_color_scheme(&read_setting("org.freedesktop.appearance", "color-scheme")?)
+    })
+}
+
+pub(crate) fn forced_theme() -> Option<Theme> {
     match std::env::var("VINO_UI_THEME").as_deref() {
-        Ok("light") => return Some(Theme::Light),
-        Ok("dark") => return Some(Theme::Dark),
-        _ => {}
+        Ok("light") => Some(Theme::Light),
+        Ok("dark") => Some(Theme::Dark),
+        _ => None,
     }
-    parse_color_scheme(&read_setting("org.freedesktop.appearance", "color-scheme")?)
 }
 
 /// The portal's `color-scheme` for "prefer dark". Anything else is light: 2
@@ -103,9 +108,14 @@ pub fn desktop_preference() -> Option<Theme> {
 const PREFERS_DARK: u32 = 1;
 
 fn parse_color_scheme(reply: &str) -> Option<Theme> {
-    match reply.split_whitespace().last()?.parse::<u32>().ok()? {
-        PREFERS_DARK => Some(Theme::Dark),
-        _ => Some(Theme::Light),
+    let scheme = reply.split_whitespace().last()?.parse::<u32>().ok()?;
+    Some(theme_of_scheme(scheme))
+}
+
+pub(crate) fn theme_of_scheme(scheme: u32) -> Theme {
+    match scheme {
+        PREFERS_DARK => Theme::Dark,
+        _ => Theme::Light,
     }
 }
 
