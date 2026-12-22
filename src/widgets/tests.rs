@@ -1191,6 +1191,34 @@ fn a_slider_moves_from_the_keyboard() {
 }
 
 #[test]
+fn a_key_step_moves_the_keys_and_not_the_pointer() {
+    let mut h = themed(50.0_f32, |ui, volume| {
+        let slider = Slider::new(volume, 0.0..=100.0).name("Volume");
+        ui.add(slider.decimals(0).key_step(5.0).number(false).width(110.0));
+    });
+    h.get_by_role_and_label(Role::Slider, "Volume").focus();
+    h.run();
+    for (key, value) in [(egui::Key::ArrowRight, 55.0), (egui::Key::PageUp, 75.0)] {
+        h.key_press(key);
+        h.run();
+        assert_eq!(h.state().1, value);
+    }
+    let rect = h.get_by_label("Volume").rect();
+    let pos = rect.left_center() + vec2(35.0, 0.0);
+    h.hover_at(pos);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run();
+    }
+    assert_eq!(h.state().1, 31.0);
+}
+
+#[test]
 fn a_dragged_slider_says_when_it_is_let_go() {
     let mut h = slider_harness();
     let rect = h.get_by_label("Volume").rect();
@@ -1251,6 +1279,52 @@ fn a_dialog_closes_on_escape_and_outside() {
         h.run();
     }
     assert!(!h.state().1);
+}
+
+#[test]
+fn a_click_outside_leaves_a_dialog_that_holds_work() {
+    for (holds_work, closed) in [(false, true), (true, false)] {
+        let mut h = themed(false, move |ui, closed| {
+            let mut dialog = Dialog::new("Edit snippet");
+            if holds_work {
+                dialog = dialog.holds_work();
+            }
+            *closed |= dialog.show(ui.ctx(), |_| {}).closed;
+        });
+        let outside = egui::pos2(4.0, 4.0);
+        h.event(egui::Event::PointerMoved(outside));
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton {
+                pos: outside,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        h.run();
+        assert_eq!(h.state().1, closed);
+        h.key_press(egui::Key::Escape);
+        h.run();
+        assert!(h.state().1);
+    }
+}
+
+#[test]
+fn a_tall_dialog_scrolls_inside_a_short_window() {
+    let mut h = themed((), |ui, _| {
+        Dialog::new("Wizard").show(ui.ctx(), |ui| {
+            ui.add_space(900.0);
+            ui.add(Button::primary("Save"));
+        });
+    });
+    h.set_size(vec2(340.0, 320.0));
+    h.run();
+    h.get_by_label("Save").scroll_to_me();
+    h.run();
+    let title = h.get_by_role_and_label(Role::Heading, "Wizard").rect();
+    let save = h.get_by_label("Save").rect();
+    assert!(title.top() >= 0.0 && title.bottom() < save.top(), "{title}");
+    assert!(save.bottom() <= 320.0, "{save}");
 }
 
 #[test]
@@ -1382,6 +1456,39 @@ fn a_stacked_slider_keeps_its_width_as_its_number_is_edited() {
         h.run();
     }
     assert_eq!(bar(&h), rest);
+}
+
+#[test]
+fn a_number_box_is_as_wide_at_zero_as_at_the_top() {
+    let mut h = themed(0.0_f32, |ui, value| {
+        let slider = Slider::new(value, 0.0..=1.0).zero("Off").decimals(2);
+        ui.add(slider.name("Smallest face"));
+    });
+    let width = |h: &Harness<'static, (bool, f32)>| {
+        let number = h.get_by_role_and_label(Role::SpinButton, "Smallest face");
+        number.rect().width()
+    };
+    let at_zero = width(&h);
+    h.state_mut().1 = 1.0;
+    h.run();
+    assert_eq!(width(&h), at_zero);
+}
+
+#[test]
+fn a_stacked_slider_keeps_its_ends_and_number_on_one_line() {
+    let h = themed(0.5_f32, |ui, value| {
+        ui.set_max_width(320.0);
+        group(ui, |ui| {
+            Row::new("Text").show(ui, |ui, named| {
+                let slider = Slider::new(value, 0.0..=1.0).step(0.01);
+                slider.ends("Broader", "Stricter").show(ui, named);
+            });
+        });
+    });
+    let bar = h.get_by_role_and_label(Role::Slider, "Text").rect();
+    let number = h.get_by_role_and_label(Role::SpinButton, "Text").rect();
+    assert!((bar.center().y - number.center().y).abs() < 1.0);
+    assert!(bar.right() < number.left());
 }
 
 #[test]

@@ -53,6 +53,7 @@ pub struct Slider<'a, Num> {
     zero: Option<&'a str>,
     ends: Option<(&'a str, &'a str)>,
     step: Option<f64>,
+    key_step: Option<f64>,
     decimals: Option<usize>,
     logarithmic: bool,
     number: bool,
@@ -67,6 +68,7 @@ struct Scale {
     min: f64,
     max: f64,
     step: Option<f64>,
+    key_step: Option<f64>,
     logarithmic: bool,
     /// The smallest value above 0 a logarithmic scale can tell from it.
     finest: f64,
@@ -120,9 +122,21 @@ impl Scale {
         }
     }
 
+    /// Arrow presses in one Page Up: ten, or a fifth of the way across when
+    /// ten would go further.
+    fn page(&self) -> f64 {
+        let step = self.key_step.or(self.step).unwrap_or(0.0);
+        if step <= 0.0 || self.logarithmic {
+            return PAGE;
+        }
+        ((self.max - self.min) / step / 5.0)
+            .round()
+            .clamp(1.0, PAGE)
+    }
+
     /// `value` moved by `steps` presses of an arrow key.
     fn stepped(&self, value: f64, steps: f64) -> f64 {
-        match self.step {
+        match self.key_step.or(self.step) {
             Some(step) if !self.logarithmic => self.rounded(value + steps * step),
             _ => self.value(self.position(value) + steps / KEY_STEPS),
         }
@@ -163,6 +177,7 @@ impl<'a, Num: Numeric> Slider<'a, Num> {
             zero: None,
             ends: None,
             step: None,
+            key_step: None,
             decimals: None,
             logarithmic: false,
             number: true,
@@ -198,6 +213,14 @@ impl<'a, Num: Numeric> Slider<'a, Num> {
     /// The distance between two values, 1 for a whole number.
     pub fn step(mut self, step: f64) -> Self {
         self.step = Some(step);
+        self
+    }
+
+    /// How far an arrow key moves it, when a drag should land anywhere: 5 for
+    /// a volume in percent (pinned by
+    /// `widgets::tests::a_key_step_moves_the_keys_and_not_the_pointer`).
+    pub fn key_step(mut self, step: f64) -> Self {
+        self.key_step = Some(step);
         self
     }
 
@@ -276,6 +299,7 @@ impl<'a, Num: Numeric> Slider<'a, Num> {
             min,
             max,
             step,
+            key_step: self.key_step,
             logarithmic: self.logarithmic,
             finest: 10_f64
                 .powi(-(decimals as i32))
@@ -298,27 +322,44 @@ impl<'a, Num: Numeric> Slider<'a, Num> {
         }
     }
 
+    /// Room for the longest thing the box can say, so bars in a column line up
+    /// and none moves as its number changes (pinned by
+    /// `widgets::tests::a_number_box_is_as_wide_at_zero_as_at_the_top`).
+    fn number_width(&self, ui: &Ui, scale: &Scale) -> f32 {
+        let decimals = self.shown_decimals(scale);
+        let font = ui.style().drag_value_text_style.resolve(ui.style());
+        let width = |words: String| {
+            let galley = ui
+                .painter()
+                .layout_no_wrap(words, font.clone(), Color32::PLACEHOLDER);
+            galley.size().x
+        };
+        let number = |value: f64| {
+            let words = format!("{value:.decimals$}{}", self.suffix);
+            // A 1 is narrower than the other digits.
+            width(words.replace(|c: char| c.is_ascii_digit(), "0"))
+        };
+        let zero = self.zero.map_or(0.0, |word| width(word.to_owned()));
+        let widest = number(scale.min).max(number(scale.max)).max(zero);
+        (widest + 2.0 * ui.spacing().button_padding.x).ceil()
+    }
+
     fn number_box(&mut self, ui: &mut Ui) -> Response {
         let scale = self.scale();
         let decimals = self.shown_decimals(&scale);
         let speed = scale.step.unwrap_or((scale.max - scale.min) / 200.0);
         let suffix = self.suffix;
-        let mut number = egui::DragValue::new(&mut *self.value)
+        let zero = self.zero;
+        let size = vec2(self.number_width(ui, &scale), ui.spacing().interact_size.y);
+        let number = egui::DragValue::new(&mut *self.value)
             .range(self.range.clone())
             .speed(speed)
-            .fixed_decimals(decimals);
-        number = match self.zero {
-            None => number.suffix(suffix),
-            Some(word) => number
-                .custom_formatter(move |value, _| {
-                    if tidy(value, decimals) == 0.0 {
-                        word.to_owned()
-                    } else {
-                        format!("{value:.decimals$}{suffix}")
-                    }
-                })
-                .custom_parser(move |typed| parse(typed, word, suffix)),
-        };
+            .min_size(size)
+            .custom_formatter(move |value, _| match zero {
+                Some(word) if tidy(value, decimals) == 0.0 => word.to_owned(),
+                _ => format!("{value:.decimals$}{suffix}"),
+            })
+            .custom_parser(move |typed| parse(typed, zero, suffix));
         ui.add(number)
     }
 
@@ -328,7 +369,13 @@ impl<'a, Num: Numeric> Slider<'a, Num> {
         let enabled = ui.is_enabled();
         let gap = ui.spacing().item_spacing.x;
         let spare = if spare > 0.0 { spare + gap } else { 0.0 };
-        let room = ui.available_width() - spare;
+        // In a row that wraps, `available_width` is the whole line's.
+        let left = ui.available_size_before_wrap().x - spare;
+        let room = if left < NARROWEST {
+            ui.available_width() - spare
+        } else {
+            left
+        };
         let width = match self.width {
             Some(width) => width.min(ui.available_width()),
             None => room.clamp(NARROWEST, WIDEST),
@@ -366,7 +413,8 @@ impl<'a, Num: Numeric> Slider<'a, Num> {
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_min_numeric_value(scale.min);
             node.set_max_numeric_value(scale.max);
-            node.set_numeric_value_step(scale.step.unwrap_or((scale.max - scale.min) / KEY_STEPS));
+            let step = scale.key_step.or(scale.step);
+            node.set_numeric_value_step(step.unwrap_or((scale.max - scale.min) / KEY_STEPS));
             node.set_value(words.as_str());
             if enabled {
                 node.add_action(Action::SetValue);
@@ -499,7 +547,7 @@ fn keyboard(ui: &Ui, response: &Response, scale: &Scale, value: f64) -> f64 {
             let presses = |key: Key| i.num_presses(key) as f64;
             steps += presses(Key::ArrowRight) + presses(Key::ArrowUp);
             steps -= presses(Key::ArrowLeft) + presses(Key::ArrowDown);
-            steps += PAGE * (presses(Key::PageUp) - presses(Key::PageDown));
+            steps += scale.page() * (presses(Key::PageUp) - presses(Key::PageDown));
             if i.key_pressed(Key::Home) {
                 value = scale.min;
             }
@@ -526,9 +574,9 @@ fn keyboard(ui: &Ui, response: &Response, scale: &Scale, value: f64) -> f64 {
 
 /// What was typed in the number box: the word for 0, or a number with or
 /// without its unit.
-fn parse(typed: &str, zero: &str, suffix: &str) -> Option<f64> {
+fn parse(typed: &str, zero: Option<&str>, suffix: &str) -> Option<f64> {
     let typed = typed.trim();
-    if typed.eq_ignore_ascii_case(zero) {
+    if zero.is_some_and(|word| typed.eq_ignore_ascii_case(word)) {
         return Some(0.0);
     }
     let unit = suffix.trim();
@@ -596,6 +644,7 @@ mod tests {
             min,
             max,
             step,
+            key_step: None,
             logarithmic,
             finest: 0.001,
         }
@@ -646,11 +695,11 @@ mod tests {
 
     #[test]
     fn a_number_can_be_typed_with_its_unit_or_as_the_word_for_zero() {
-        assert_eq!(parse("15 min", "Never", " min"), Some(15.0));
-        assert_eq!(parse(" 15 ", "Never", " min"), Some(15.0));
-        assert_eq!(parse("never", "Never", " min"), Some(0.0));
-        assert_eq!(parse("soon", "Never", " min"), None);
-        assert_eq!(parse("3", "Off", ""), Some(3.0));
+        assert_eq!(parse("15 min", Some("Never"), " min"), Some(15.0));
+        assert_eq!(parse(" 15 ", Some("Never"), " min"), Some(15.0));
+        assert_eq!(parse("never", Some("Never"), " min"), Some(0.0));
+        assert_eq!(parse("soon", Some("Never"), " min"), None);
+        assert_eq!(parse("3", Some("Off"), ""), Some(3.0));
     }
 
     #[test]

@@ -232,7 +232,7 @@ const SWATCH: f32 = 32.0;
 
 /// A colour to pick: a circle that becomes a ringed squircle with a tick when
 /// it is the one picked. `name` says the colour for a screen reader and on
-/// hover.
+/// hover. The outline is `muted`, since `edge` is lost on a mid-dark colour.
 pub fn swatch(ui: &mut Ui, color: Color32, selected: bool, name: &str) -> Response {
     let p = palette(ui);
     let enabled = ui.is_enabled();
@@ -249,7 +249,7 @@ pub fn swatch(ui: &mut Ui, color: Color32, selected: bool, name: &str) -> Respon
             rect,
             radius,
             faded(color, enabled),
-            Stroke::new(1.0_f32, faded(p.edge, enabled)),
+            Stroke::new(1.0_f32, faded(p.muted, enabled)),
             StrokeKind::Inside,
         );
         if selected {

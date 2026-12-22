@@ -156,7 +156,7 @@ Shape shows state: a button is round at rest and squares up when pressed, and a 
 | Icon-only on/off (mute, pin) | `toggle_button` | `icon_button` that swaps icons |
 | Button whose work is running | `Button::busy(true)` | A disabled button beside a spinner |
 | Item in a popup or context menu | `MenuItem`, `menu_rule` between groups | `ui.button` |
-| Editing one thing without leaving the page | `Dialog` with `dialog_actions` | A page for one field |
+| Editing one thing without leaving the page | `Dialog` with `dialog_actions`, and `holds_work()` when a click outside would lose typing | A page for one field |
 | Short status text | `chip` (muted default; amber/red for warn/error) | Status dots or green "OK" pills |
 | Indeterminate wait | `spinner` paired with text | Standalone spinner or animated ellipsis |
 | Empty view waiting for its first content | `loader` above text | A large `spinner` |
@@ -169,7 +169,7 @@ Shape shows state: a button is round at rest and squares up when pressed, and a 
 | Transient feedback (`"Saved."`, export result) | `toast` / `toast_action` | Layout-shifting inline banner |
 | Secondary detail / preview | `hover_card` / `hover_card_text` | Navigating to another page or modal |
 | Numeric range setting | `Slider` (or `slider`) inside `Row` (with `named`) | Raw `egui::Slider` |
-| Seeking, volume | `Slider` with `number(false)`, acting on `let_go` | A hand-painted track |
+| Seeking, volume | `Slider` with `number(false)` and a `key_step`, acting on `let_go` | A hand-painted track |
 | Copy to clipboard | `copy_button` | Per-app clipboard state |
 | Secondary / advanced options | `disclosure` | Extra page or modal |
 | Options that belong to one row's switch | `expander` in the row, `expandable` under it | `disclosure` |

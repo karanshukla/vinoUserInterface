@@ -10,6 +10,8 @@ const DIALOG_WIDTH: f32 = 420.0;
 const DIALOG_MARGIN: i8 = 22;
 /// How far below its place a dialog starts as it arrives.
 const RISE: f32 = 18.0;
+/// What a dialog leaves of the window above and below it.
+const EDGE: f32 = 12.0;
 
 /// A dialog over a dimmed window that keeps the keyboard to itself. Escape and
 /// a click outside close it (pinned by `widgets::tests::a_dialog_closes_on_escape_and_outside`).
@@ -36,12 +38,14 @@ pub struct Dialog<'a> {
     title: &'a str,
     text: &'a str,
     width: f32,
+    holds_work: bool,
 }
 
 /// What [`Dialog::show`] returns.
 pub struct DialogResponse<R> {
     pub inner: R,
-    /// Escape or a click outside: stop showing it.
+    /// Escape, or a click outside unless it [`Dialog::holds_work`]: stop
+    /// showing it.
     pub closed: bool,
 }
 
@@ -51,6 +55,7 @@ impl<'a> Dialog<'a> {
             title,
             text: "",
             width: DIALOG_WIDTH,
+            holds_work: false,
         }
     }
 
@@ -66,6 +71,16 @@ impl<'a> Dialog<'a> {
         self
     }
 
+    /// For a dialog with something typed into it: a stray click outside leaves
+    /// it open (pinned by
+    /// `widgets::tests::a_click_outside_leaves_a_dialog_that_holds_work`).
+    pub fn holds_work(mut self) -> Self {
+        self.holds_work = true;
+        self
+    }
+
+    /// `body` scrolls when it is taller than the window (pinned by
+    /// `widgets::tests::a_tall_dialog_scrolls_inside_a_short_window`).
     pub fn show<R>(self, ctx: &Context, body: impl FnOnce(&mut Ui) -> R) -> DialogResponse<R> {
         let p = theme::palette(ctx);
         let id = Id::unique(("vino-dialog", self.title));
@@ -83,6 +98,7 @@ impl<'a> Dialog<'a> {
         let scrim = Color32::from_black_alpha((arrived.clamp(0.0, 1.0) * 130.0) as u8);
         let width = popup_width(ctx, self.width + 2.0 * f32::from(DIALOG_MARGIN))
             - 2.0 * f32::from(DIALOG_MARGIN);
+        let height = ctx.content_rect().height() - 2.0 * (f32::from(DIALOG_MARGIN) + EDGE);
         let shown = Modal::new(id)
             .area(area)
             .frame(frame)
@@ -90,6 +106,7 @@ impl<'a> Dialog<'a> {
             .show(ctx, |ui| {
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing.y = 12.0;
+                let top = ui.cursor().top();
                 let title = ui.add(
                     egui::Label::new(
                         RichText::new(self.title)
@@ -103,14 +120,22 @@ impl<'a> Dialog<'a> {
                 if !self.text.is_empty() {
                     ui.add(egui::Label::new(RichText::new(self.text).color(p.muted)).wrap());
                 }
-                body(ui)
+                let above = ui.cursor().top() - top;
+                egui::ScrollArea::vertical()
+                    .max_height((height - above).max(CONTROL_HEIGHT))
+                    .show(ui, |ui| {
+                        ui.set_width(width);
+                        body(ui)
+                    })
+                    .inner
             });
         ctx.accesskit_node_builder(shown.response.id, |node| {
             node.set_role(Role::Dialog);
             node.set_label(self.title);
             node.set_modal();
         });
-        let closed = shown.should_close();
+        let outside = shown.backdrop_response.clicked();
+        let closed = shown.should_close() && !(self.holds_work && outside);
         DialogResponse {
             inner: shown.inner,
             closed,
