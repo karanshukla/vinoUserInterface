@@ -9,6 +9,7 @@ use egui::epaint::text::{
 };
 use egui::{FontData, FontDefinitions};
 use fontdb::{Database, FaceInfo, ID, Style, Weight};
+use skrifa::{FontRef, MetadataProvider};
 
 use crate::theme;
 
@@ -94,7 +95,7 @@ fn has(fonts: &Database, id: ID, wanted: char) -> bool {
 }
 
 fn covers(data: &[u8], index: u32, wanted: char) -> bool {
-    ttf_parser::Face::parse(data, index).is_ok_and(|face| face.glyph_index(wanted).is_some())
+    FontRef::from_index(data, index).is_ok_and(|font| font.charmap().map(wanted).is_some())
 }
 
 fn stock_font(wanted: char) -> Option<(String, FontData)> {
