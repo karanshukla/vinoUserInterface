@@ -3,10 +3,10 @@
 use std::ops::RangeInclusive;
 
 use egui::accesskit::{Action, ActionData};
-use egui::emath::Numeric;
+use egui::emath::{Numeric, smart_aim};
 use egui::{
-    Color32, CornerRadius, EventFilter, FontId, Key, LayerId, Order, Rect, Response, Sense, Ui,
-    Vec2, WidgetInfo, pos2, vec2,
+    Color32, CornerRadius, EventFilter, FontId, Id, Key, LayerId, Order, PointerButton, Rect,
+    Response, Sense, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use super::{faded, palette, small};
@@ -31,6 +31,10 @@ const PAGE: f64 = 10.0;
 const KEY_STEPS: f64 = 100.0;
 /// On a logarithmic scale from 0, the share of the bar that means 0.
 const ZERO_ROOM: f64 = 0.04;
+/// How far from the handle a press still takes hold of it.
+const GRAB: f32 = 10.0;
+/// Steps further apart than this are travelled, not jumped.
+const COARSE: f32 = 3.0;
 
 /// A slider: a thick track that ends short of a tall, thin handle, with an
 /// optional number box to type in. The arrow keys, Page Up, Page Down, Home and
@@ -59,6 +63,20 @@ pub struct Slider<'a, Num> {
     number: bool,
     dimmed: bool,
     width: Option<f32>,
+}
+
+/// Where a drag began. The value follows how far the pointer has gone since,
+/// so taking hold of the handle off-centre moves nothing, and neither does the
+/// bar moving under the pointer (pinned by
+/// `widgets::tests::taking_hold_of_the_handle_moves_nothing` and
+/// `widgets::tests::a_drag_goes_on_when_a_control_appears_beside_the_slider`).
+#[derive(Debug, Clone, Copy)]
+struct Hold {
+    pointer: f32,
+    position: f64,
+    /// Whether the press was on the handle, not the track.
+    handle: bool,
+    moved: bool,
 }
 
 /// What a slider's position means, apart from the widget (pinned by
@@ -99,8 +117,26 @@ impl Scale {
     }
 
     fn value(&self, position: f64) -> f64 {
+        self.rounded(self.unrounded(position))
+    }
+
+    /// The roundest value within `reach` of `position`, for a scale with no
+    /// step to land on (pinned by
+    /// `widgets::tests::a_drag_without_a_step_lands_on_round_numbers`).
+    fn aimed(&self, position: f64, reach: f64) -> f64 {
+        if self.step.is_some() || position <= 0.0 || position >= 1.0 {
+            return self.value(position);
+        }
+        let (a, b) = (
+            self.unrounded(position - reach),
+            self.unrounded(position + reach),
+        );
+        self.clamp(smart_aim::best_in_range_f64(a.min(b), a.max(b)))
+    }
+
+    fn unrounded(&self, position: f64) -> f64 {
         let position = position.clamp(0.0, 1.0);
-        let raw = if !self.logarithmic {
+        if !self.logarithmic {
             self.min + position * (self.max - self.min)
         } else if self.min > 0.0 {
             self.min * (self.max / self.min).powf(position)
@@ -109,8 +145,7 @@ impl Scale {
         } else {
             let along = ((position - ZERO_ROOM) / (1.0 - ZERO_ROOM)).max(0.0);
             self.finest * (self.max / self.finest).powf(along)
-        };
-        self.rounded(raw)
+        }
     }
 
     fn rounded(&self, value: f64) -> f64 {
@@ -385,15 +420,21 @@ impl<'a, Num: Numeric> Slider<'a, Num> {
         } else {
             Sense::hover()
         };
-        let (rect, mut response) = ui.allocate_exact_size(vec2(width, HEIGHT), sense);
+        let size = vec2(width, HEIGHT);
+        let id = slider_id(ui);
+        let (_, space) = ui.allocate_space(size);
+        let rect = ui.layout().align_size_within_rect(size, space);
+        let mut response = ui.interact(rect, id, sense);
         let span = rect.shrink2(vec2(HANDLE.x / 2.0, 0.0)).x_range();
         let before = self.value.to_f64();
         let mut value = before;
-        if let Some(pointer) = response.interact_pointer_pos() {
-            if response.drag_started() || response.clicked() {
-                response.request_focus();
-            }
-            value = scale.value(f64::from((pointer.x - span.min) / span.span()));
+        if let Some(position) = held_position(ui, &response, span, scale.position(before)) {
+            let reach = ui.input(|i| i.aim_radius()) / span.span();
+            value = scale.aimed(position, f64::from(reach));
+        }
+        if response.clicked_by(PointerButton::Primary) {
+            // The value moved at the press; the click is when to act on it.
+            response.mark_changed();
         }
         value = keyboard(ui, &response, &scale, value);
         if value != before {
@@ -423,7 +464,15 @@ impl<'a, Num: Numeric> Slider<'a, Num> {
             }
         });
         if ui.is_rect_visible(rect) {
-            let x = span.min + span.span() * scale.position(value) as f32;
+            let mut position = scale.position(value) as f32;
+            let step = scale
+                .step
+                .map_or(0.0, |step| step / (scale.max - scale.min));
+            if step as f32 * span.span() > COARSE {
+                let id = response.id.with("position");
+                position = motion::spring(ui.ctx(), id, position, motion::Spring::EFFECTS);
+            }
+            let x = span.min + span.span() * position.clamp(0.0, 1.0);
             self.paint(ui, rect, &response, x, &words);
         }
         response
@@ -455,13 +504,68 @@ impl<'a, Num: Numeric> Slider<'a, Num> {
         let halo = fill.gamma_multiply(0.12 * hovered);
         painter.rect_filled(handle.expand2(vec2(4.0, 1.0)), shape::SMALL, halo);
         painter.rect_filled(handle, HANDLE.x / 2.0, faded(fill, enabled));
-        if response.has_focus() {
+        if response.has_focus() && !held {
             super::paint_focus_ring(painter, handle.expand2(vec2(5.0, 2.0)), 7.0, p);
         }
         if held && !self.number {
             paint_bubble(ui, response, handle, words, p);
         }
     }
+}
+
+/// An id by the slider's place among its `ui`'s sliders. egui's own counts
+/// every widget, so a button appearing beside a held slider would change it,
+/// and the drag and the keyboard focus would be lost (pinned by
+/// `widgets::tests::a_drag_goes_on_when_a_control_appears_beside_the_slider` and
+/// `widgets::tests::a_slider_keeps_the_keyboard_when_a_control_appears_beside_it`).
+fn slider_id(ui: &Ui) -> Id {
+    let counter = ui.scope_id().with("vino-sliders");
+    let pass = ui.ctx().cumulative_pass_nr();
+    let place = ui.data_mut(|d| {
+        let (last, count) = d.get_temp_mut_or_insert_with(counter, || (pass, 0_usize));
+        if *last != pass {
+            (*last, *count) = (pass, 0);
+        }
+        *count += 1;
+        *count
+    });
+    counter.with(place)
+}
+
+/// Where the pointer has taken the slider, 0 to 1 or past an end, while it is
+/// held and as it is let go; None until a hold on the handle has moved.
+fn held_position(ui: &Ui, response: &Response, span: egui::Rangef, now: f64) -> Option<f64> {
+    let id = response.id.with("hold");
+    let pointer = response.interact_pointer_pos().map(|pos| pos.x);
+    let along = |x: f32| f64::from((x - span.min) / span.span());
+    let mut hold = ui.data(|d| d.get_temp::<Hold>(id));
+    if let Some(x) = pointer
+        && ui.input(|i| i.pointer.primary_pressed())
+    {
+        let handle = span.min + span.span() * now as f32;
+        let on_handle = (x - handle).abs() <= GRAB;
+        hold = Some(Hold {
+            pointer: x,
+            position: if on_handle { now } else { along(x) },
+            handle: on_handle,
+            moved: false,
+        });
+        response.request_focus();
+    }
+    let (Some(mut hold), Some(x)) = (hold, pointer) else {
+        ui.data_mut(|d| d.remove::<Hold>(id));
+        return None;
+    };
+    hold.moved |= x != hold.pointer;
+    ui.data_mut(|d| {
+        if response.is_pointer_button_down_on() {
+            d.insert_temp(id, hold);
+        } else {
+            d.remove::<Hold>(id);
+        }
+    });
+    (hold.moved || !hold.handle)
+        .then(|| hold.position + f64::from((x - hold.pointer) / span.span()))
 }
 
 /// The track either side of the handle at `x`, and the dot at its far end.
@@ -618,9 +722,10 @@ impl<Num: Numeric> egui::Widget for Slider<'_, Num> {
 
 /// Whether a slider has a value to act on: it was let go, clicked, or moved by
 /// a key. For work too slow to do with every move of a drag, such as seeking
-/// (pinned by `widgets::tests::a_dragged_slider_says_when_it_is_let_go`).
+/// (pinned by `widgets::tests::a_dragged_slider_says_when_it_is_let_go` and
+/// `widgets::tests::a_click_on_the_track_is_let_go_of_once_at_the_release`).
 pub fn let_go(slider: &Response) -> bool {
-    slider.drag_stopped() || (slider.changed() && !slider.dragged())
+    slider.drag_stopped() || (slider.changed() && !slider.is_pointer_button_down_on())
 }
 
 /// A slider and its number box, both named by `named` (usually a
