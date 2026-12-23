@@ -126,4 +126,5 @@ cargo run --example gallery
 
 - [DESIGN.md](DESIGN.md): Layout rules, breakpoints, tokens, component selection, and copy conventions.
 - [docs/development.md](docs/development.md): Test invariants, source layout, screenshots, and releases.
+- [CONTRIBUTING.md](CONTRIBUTING.md): Setup, checks to run, and guidelines for pull requests.
 - [SECURITY.md](SECURITY.md): System access, security controls, and vulnerability reporting.
