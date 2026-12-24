@@ -72,6 +72,7 @@ pub struct Row<'a> {
     /// The help's colour: muted, or the warning or error colour when the
     /// row needs attention.
     tone: Tone,
+    live_help: bool,
 }
 
 impl<'a> Row<'a> {
@@ -81,6 +82,7 @@ impl<'a> Row<'a> {
             help: "",
             tint: None,
             tone: Tone::Neutral,
+            live_help: false,
         }
     }
 
@@ -102,6 +104,11 @@ impl<'a> Row<'a> {
         self
     }
 
+    pub(crate) fn live_help(mut self, live: bool) -> Self {
+        self.live_help = live;
+        self
+    }
+
     pub fn show<R>(
         self,
         ui: &mut Ui,
@@ -110,6 +117,7 @@ impl<'a> Row<'a> {
         let p = palette(ui);
         let title = self.title;
         let help = self.help;
+        let live_help = self.live_help;
         let help_color = match self.tone {
             Tone::Warn => p.warn,
             Tone::Error => p.error,
@@ -143,7 +151,11 @@ impl<'a> Row<'a> {
                 egui::Label::new(RichText::new(title).size(14.0).family(theme::medium())).wrap(),
             );
             if !help.is_empty() {
-                ui.add(egui::Label::new(RichText::new(help).size(12.5).color(help_color)).wrap());
+                let help_response = ui
+                    .add(egui::Label::new(RichText::new(help).size(12.5).color(help_color)).wrap());
+                if live_help {
+                    crate::a11y::live(&help_response);
+                }
             }
             Some(shown.id)
         };

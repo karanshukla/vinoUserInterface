@@ -122,9 +122,12 @@ pub(crate) fn theme_of_scheme(scheme: u32) -> Theme {
 /// Whether the desktop asks for less motion: GNOME's "Reduce animation", or
 /// Plasma's animation speed slid to instant.
 pub fn reduced_motion() -> bool {
-    let gnome = read_setting("org.gnome.desktop.interface", "enable-animations");
-    let kde = read_setting("org.kde.kdeglobals.KDE", "AnimationDurationFactor");
-    gnome.as_deref().is_some_and(animations_off) || kde.as_deref().is_some_and(animations_off)
+    read_setting("org.gnome.desktop.interface", "enable-animations")
+        .as_deref()
+        .is_some_and(animations_off)
+        || read_setting("org.kde.kdeglobals.KDE", "AnimationDurationFactor")
+            .as_deref()
+            .is_some_and(animations_off)
 }
 
 /// GNOME's "v b false", or Plasma's duration factor "v d 0" (pinned by

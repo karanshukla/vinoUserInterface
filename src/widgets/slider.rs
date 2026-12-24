@@ -436,7 +436,9 @@ impl<'a, Num: Numeric> Slider<'a, Num> {
             // The value moved at the press; the click is when to act on it.
             response.mark_changed();
         }
-        value = keyboard(ui, &response, &scale, value);
+        if enabled {
+            value = keyboard(ui, &response, &scale, value);
+        }
         if value != before {
             let fine = if self.logarithmic && scale.step.is_none() {
                 decimals.max(3)
@@ -465,9 +467,14 @@ impl<'a, Num: Numeric> Slider<'a, Num> {
         });
         if ui.is_rect_visible(rect) {
             let mut position = scale.position(value) as f32;
-            let step = scale
-                .step
-                .map_or(0.0, |step| step / (scale.max - scale.min));
+            let range = scale.max - scale.min;
+            let step = scale.step.map_or(0.0, |step| {
+                if range.abs() > f64::EPSILON {
+                    step / range
+                } else {
+                    0.0
+                }
+            });
             if step as f32 * span.span() > COARSE {
                 let id = response.id.with("position");
                 position = motion::spring(ui.ctx(), id, position, motion::Spring::EFFECTS);

@@ -1631,3 +1631,65 @@ fn a_drag_without_a_step_lands_on_round_numbers() {
         assert_eq!(ms % 5.0, 0.0, "{ms} at {x}");
     }
 }
+
+#[test]
+fn two_copy_buttons_with_the_same_label_stay_independent() {
+    let mut h = themed((), |ui, ()| {
+        copy_button(ui, "first", "Copy");
+        copy_button(ui, "second", "Copy");
+    });
+    let buttons: Vec<_> = h.get_all_by_role_and_label(Role::Button, "Copy").collect();
+    assert_eq!(buttons.len(), 2);
+    buttons[0].click();
+    h.run_steps(2);
+    assert_eq!(
+        h.get_all_by_role_and_label(Role::Button, "Copied").count(),
+        1
+    );
+    assert_eq!(h.get_all_by_role_and_label(Role::Button, "Copy").count(), 1);
+}
+
+#[test]
+fn disabled_slider_radio_group_and_segmented_ignore_keyboard_input() {
+    let mut h = themed((50_u32, 0_usize, 0_usize), |ui, (val, radio, seg)| {
+        ui.add_enabled_ui(false, |ui| {
+            ui.add(Slider::new(val, 0..=100).name("Level").number(false));
+            radio_group(ui, "Mode", radio, &[(0, "Alpha"), (1, "Beta")]);
+            segmented(ui, "Tier", seg, &[(0, "Low"), (1, "High")]);
+        });
+    });
+    h.get_by_role_and_label(Role::Slider, "Level").focus();
+    h.run();
+    h.key_press(egui::Key::ArrowRight);
+    h.run();
+    assert_eq!(h.state().1.0, 50);
+
+    h.get_by_role_and_label(Role::RadioButton, "Alpha").focus();
+    h.run();
+    h.key_press(egui::Key::ArrowDown);
+    h.run();
+    assert_eq!(h.state().1.1, 0);
+
+    h.get_by_role_and_label(Role::RadioButton, "Low").focus();
+    h.run();
+    h.key_press(egui::Key::ArrowRight);
+    h.run();
+    assert_eq!(h.state().1.2, 0);
+}
+
+#[test]
+fn hover_card_text_sets_description_and_shows_on_focus() {
+    let mut h = themed((), |ui, ()| {
+        let btn = ui.add(Button::secondary("Model"));
+        hover_card_text(btn, "Model details", "1.7 GB quantized INT8");
+    });
+    let btn = h.get_by_role_and_label(Role::Button, "Model");
+    assert_eq!(
+        btn.accesskit_node().data().description(),
+        Some("1.7 GB quantized INT8")
+    );
+    btn.focus();
+    h.run();
+    h.get_by_label("Model details");
+    h.get_by_label("1.7 GB quantized INT8");
+}
