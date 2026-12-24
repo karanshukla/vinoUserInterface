@@ -488,7 +488,7 @@ const COPIED_FOR: f64 = 1.5;
 /// confirms with `"Copied"` before resetting to `label` (pinned by
 /// `widgets::tests::a_copy_button_confirms_and_resets`).
 pub fn copy_button(ui: &mut Ui, text: &str, label: &str) -> Response {
-    let id = ui.scope_id().with(("vino-copy", label));
+    let id = ui.next_auto_id().with(("vino-copy", label));
     let now = ui.input(|i| i.time);
     let copied_at = ui.data(|d| d.get_temp::<f64>(id));
     let recently_copied = copied_at.is_some_and(|at| now - at < COPIED_FOR);

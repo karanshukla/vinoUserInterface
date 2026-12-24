@@ -211,7 +211,8 @@ pub fn search_field(
         .stroke(stroke)
         .corner_radius(shape::full(SEARCH_HEIGHT))
         .inner_margin(egui::Margin::symmetric(SEARCH_PADDING - ring, 0));
-    let inner_w = width - 2.0 * f32::from(SEARCH_PADDING);
+    let width = width.min(ui.available_width());
+    let inner_w = (width - 2.0 * f32::from(SEARCH_PADDING)).max(0.0);
     frame
         .show(ui, |ui| {
             ui.set_width(inner_w);

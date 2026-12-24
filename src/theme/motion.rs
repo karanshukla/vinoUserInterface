@@ -32,7 +32,7 @@ impl Spring {
     /// after `dt` seconds. Solved exactly, so a slow frame can't make it
     /// diverge (pinned by `theme::motion::tests::a_long_frame_lands_on_the_target`).
     fn step(self, offset: f32, velocity: f32, dt: f32) -> (f32, f32) {
-        let omega = self.stiffness.sqrt();
+        let omega = self.stiffness.max(1e-3).sqrt();
         let zeta = self.damping.clamp(0.05, 1.0);
         let decay = (-zeta * omega * dt).exp();
         if zeta >= 1.0 {
@@ -107,7 +107,7 @@ pub fn spring_from(ctx: &Context, id: Id, start: f32, target: f32, spring: Sprin
     if m.moving && dt > 0.0 {
         let (offset, velocity) = spring.step(m.value - target, m.velocity, dt);
         let close = SETTLED * m.span.max(f32::EPSILON);
-        let slow = close * spring.stiffness.sqrt();
+        let slow = close * spring.stiffness.max(1e-3).sqrt();
         if offset.abs() <= close && velocity.abs() <= slow {
             m.value = target;
             m.velocity = 0.0;

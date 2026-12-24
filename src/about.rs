@@ -76,6 +76,7 @@ fn update_row(ui: &mut Ui, updater: &mut Updater) {
     Row::new("Updates")
         .help(&help)
         .tone(tone)
+        .live_help(true)
         .show(ui, |ui, _| match &status {
             Status::Idle => {
                 if ui
@@ -109,7 +110,8 @@ fn update_row(ui: &mut Ui, updater: &mut Updater) {
                 );
             }
             Status::Installed(_) => {
-                widgets::chip(ui, ChipKind::Ok, "Updated");
+                let chip = widgets::chip(ui, ChipKind::Ok, "Updated");
+                a11y::live(&chip);
             }
             Status::Failed(_) => {
                 if ui.add(Button::secondary("Try again").small()).clicked() {

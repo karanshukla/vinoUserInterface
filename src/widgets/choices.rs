@@ -82,13 +82,7 @@ const MARK_GAP: f32 = 10.0;
 
 /// The line a checkbox and a radio button share: the whole of it is the
 /// target, `paint` draws the mark.
-fn marked_line(
-    ui: &mut Ui,
-    text: &str,
-    role: Role,
-    on: bool,
-    paint: impl FnOnce(&Ui, Rect, &Response, f32),
-) -> Response {
+fn marked_line(ui: &mut Ui, text: &str, paint: impl FnOnce(&Ui, Rect, &Response, f32)) -> Response {
     let p = palette(ui);
     let enabled = ui.is_enabled();
     let room = (ui.available_width() - MARK - MARK_GAP).max(MARK);
@@ -103,7 +97,6 @@ fn marked_line(
         vec2(MARK + MARK_GAP + galley.size().x, height),
         Sense::click(),
     );
-    response.widget_info(|| WidgetInfo::selected(role, enabled, on, text));
     if !ui.is_rect_visible(rect) {
         return response;
     }
@@ -134,38 +127,34 @@ fn marked_line(
 /// something. A setting that applies at once is a [`switch`] in a row.
 pub fn checkbox(ui: &mut Ui, on: &mut bool, text: &str) -> Response {
     let was_on = *on;
-    let mut response = marked_line(
-        ui,
-        text,
-        Role::CheckBox,
-        was_on,
-        |ui, mark, response, hover_t| {
-            let p = palette(ui);
-            let enabled = ui.is_enabled();
-            let on_t = theme::animate_spatial(ui.ctx(), response.id.with("on"), was_on);
-            let press_t = motion::press(ui.ctx(), response);
-            let radius = shape::morph(5.0, 9.0, press_t, MARK);
-            let painter = ui.painter();
-            let edge = lerp_color(p.edge, p.text, hover_t);
-            painter.rect(
-                mark,
-                radius,
-                faded(p.field, enabled),
-                Stroke::new(1.5_f32, faded(edge, enabled)),
-                StrokeKind::Inside,
-            );
-            if on_t > 0.0 {
-                let filled = mark.shrink(MARK / 2.0 * (1.0 - on_t.clamp(0.0, 1.0)));
-                painter.rect_filled(filled, radius, faded(p.on, enabled));
-                let tick = Rect::from_center_size(mark.center(), Vec2::splat(13.0 * on_t));
-                icons::paint(painter, tick, Icon::Check, faded(p.switch_knob, enabled));
-            }
-        },
-    );
+    let mut response = marked_line(ui, text, |ui, mark, response, hover_t| {
+        let p = palette(ui);
+        let enabled = ui.is_enabled();
+        let on_t = theme::animate_spatial(ui.ctx(), response.id.with("on"), was_on);
+        let press_t = motion::press(ui.ctx(), response);
+        let radius = shape::morph(5.0, 9.0, press_t, MARK);
+        let painter = ui.painter();
+        let edge = lerp_color(p.edge, p.text, hover_t);
+        painter.rect(
+            mark,
+            radius,
+            faded(p.field, enabled),
+            Stroke::new(1.5_f32, faded(edge, enabled)),
+            StrokeKind::Inside,
+        );
+        if on_t > 0.0 {
+            let filled = mark.shrink(MARK / 2.0 * (1.0 - on_t.clamp(0.0, 1.0)));
+            painter.rect_filled(filled, radius, faded(p.on, enabled));
+            let tick = Rect::from_center_size(mark.center(), Vec2::splat(13.0 * on_t));
+            icons::paint(painter, tick, Icon::Check, faded(p.switch_knob, enabled));
+        }
+    });
     if response.clicked() {
         *on = !*on;
         response.mark_changed();
     }
+    let (enabled, is_on) = (ui.is_enabled(), *on);
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, is_on, text));
     response
 }
 
@@ -180,6 +169,7 @@ pub fn radio_group<T: Copy + PartialEq>(
     current: &mut T,
     options: &[(T, &str)],
 ) -> bool {
+    let enabled = ui.is_enabled();
     let before = *current;
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
@@ -191,17 +181,20 @@ pub fn radio_group<T: Copy + PartialEq>(
         let mut move_focus = None;
         for (i, (value, label)) in options.iter().enumerate() {
             let selected = *current == *value;
-            let response = marked_line(ui, label, Role::RadioButton, selected, |ui, mark, r, h| {
+            let response = marked_line(ui, label, |ui, mark, r, h| {
                 paint_radio(ui, mark, r, h, selected);
             });
             ids.push(response.id);
             if response.clicked() {
                 *current = *value;
             }
-            if let Some(to) = arrowed_to(ui, &response, i, options.len()) {
+            if let Some(to) = arrowed_to(ui, &response, i, options.len()).filter(|_| enabled) {
                 *current = options[to].0;
                 move_focus = Some(to);
             }
+            let selected = *current == *value;
+            response
+                .widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, selected, *label));
         }
         if let Some(to) = move_focus {
             ui.memory_mut(|m| m.request_focus(ids[to]));
@@ -277,19 +270,21 @@ pub fn segmented<T: Copy + PartialEq>(
                 let mut segments = Vec::with_capacity(options.len());
                 let mut move_focus = None;
                 for (i, ((value, label), galley)) in options.iter().zip(galleys).enumerate() {
-                    let selected = *current == *value;
                     let size = vec2(galley.size().x + SEGMENT_PADDING, SEGMENT_HEIGHT);
                     let (_, response) = ui.allocate_exact_size(size, Sense::click());
-                    response.widget_info(|| {
-                        WidgetInfo::selected(Role::RadioButton, enabled, selected, *label)
-                    });
                     if response.clicked() {
                         *current = *value;
                     }
-                    if let Some(to) = arrowed_to(ui, &response, i, options.len()) {
+                    if let Some(to) =
+                        arrowed_to(ui, &response, i, options.len()).filter(|_| enabled)
+                    {
                         *current = options[to].0;
                         move_focus = Some(to);
                     }
+                    let selected = *current == *value;
+                    response.widget_info(|| {
+                        WidgetInfo::selected(Role::RadioButton, enabled, selected, *label)
+                    });
                     segments.push((response, galley));
                 }
                 if let Some(to) = move_focus {
