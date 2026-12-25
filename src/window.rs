@@ -491,7 +491,8 @@ mod tests {
         ctx.enable_accesskit();
         theme::apply(&ctx);
         theme::pretend(&ctx, colours);
-        let output = ctx.run_ui(egui::RawInput::default(), |ui| add(ui));
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| add(ui));
+        output.textures_delta.clear();
         let tree = output.platform_output.accesskit_update.unwrap();
         tree.nodes
             .iter()

@@ -497,15 +497,10 @@ pub(crate) mod tests {
 
     pub use super::system::contrast;
 
-    /// A translucent tint as it lands on `over`.
+    /// A translucent tint as egui paints it on `over`: `Color32` keeps it
+    /// premultiplied, so its own colour isn't faded again.
     fn flatten(tint: Color32, over: Color32) -> Color32 {
-        let a = f64::from(tint.a()) / 255.0;
-        let mix = |t: u8, o: u8| (f64::from(t) * a + f64::from(o) * (1.0 - a)).round() as u8;
-        Color32::from_rgb(
-            mix(tint.r(), over.r()),
-            mix(tint.g(), over.g()),
-            mix(tint.b(), over.b()),
-        )
+        over.blend(tint)
     }
 
     #[test]

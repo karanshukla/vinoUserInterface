@@ -128,11 +128,10 @@ impl Palette {
         under
     }
 
-    /// A toast, and its action while held (pinned by
-    /// `tests::a_toasts_action_reads_while_held`).
-    fn under_toast(&self) -> [Color32; 2] {
-        let held = self.inverse_text.gamma_multiply(0.20);
-        [self.inverse_surface, self.inverse_surface.blend(held)]
+    /// A toast behind a button held on it.
+    fn held_toast(&self) -> Color32 {
+        let held = self.inverse_text.gamma_multiply(crate::widgets::TOAST_HELD);
+        self.inverse_surface.blend(held)
     }
 
     /// What only `text` is drawn on: a tonal button pressed, and a choice
@@ -198,7 +197,7 @@ impl Palette {
         } else {
             ink(on)
         };
-        self.inverse_accent = readable(accent, &self.under_toast(), TEXT);
+        self.inverse_accent = readable(accent, &[self.inverse_surface], TEXT);
     }
 
     /// The desktop's whole scheme, its accent on the primary button too.
@@ -254,7 +253,8 @@ impl Palette {
         ) && reach(&[self.text], &self.under_strong_text(), TEXT)
             && reach(&[self.edge, self.on], &self.grounds(), EDGE)
             && reach(&self.kinds, &self.grounds(), EDGE)
-            && reach(&[self.inverse_accent], &self.under_toast(), TEXT)
+            && reach(&[self.inverse_accent], &[self.inverse_surface], TEXT)
+            && reach(&[self.inverse_text], &[self.held_toast()], TEXT)
     }
 }
 
@@ -459,18 +459,20 @@ pub(crate) mod tests {
     /// Beyond what `theme::tests` holds every palette to.
     #[test]
     fn what_the_widgets_draw_reads_in_the_desktops_colours() {
-        for (name, p) in palettes() {
+        let ours = [("dark".to_owned(), DARK), ("light".to_owned(), LIGHT)];
+        for (name, p) in ours.into_iter().chain(palettes()) {
             assert!(p.is_readable(), "{name}: {p:?}");
         }
     }
 
     #[test]
-    fn a_toasts_action_reads_while_held() {
-        for (name, p) in palettes() {
-            for ground in p.under_toast() {
-                let ratio = contrast(p.inverse_accent, ground);
-                assert!(ratio >= TEXT, "{name}: {ratio:.2}:1");
-            }
+    fn a_toasts_buttons_read_at_rest_and_held() {
+        let ours = [("dark".to_owned(), DARK), ("light".to_owned(), LIGHT)];
+        for (name, p) in ours.into_iter().chain(palettes()) {
+            let rest = contrast(p.inverse_accent, p.inverse_surface);
+            assert!(rest >= TEXT, "{name}: at rest {rest:.2}:1");
+            let held = contrast(p.inverse_text, p.held_toast());
+            assert!(held >= TEXT, "{name}: held {held:.2}:1");
         }
     }
 
