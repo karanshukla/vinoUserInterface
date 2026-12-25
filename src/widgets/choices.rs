@@ -348,11 +348,7 @@ fn paint_segments(
     let painter = ui.painter();
     if let Some((chosen, _)) = selected.and_then(|i| segments.get(i)) {
         let pill = selection_pill(ui, first.id, first.rect.left(), chosen.rect);
-        let fill = if p.bg == theme::LIGHT.bg {
-            p.bg
-        } else {
-            p.surface
-        };
+        let fill = p.raised();
         painter.rect(
             pill,
             shape::full(SEGMENT_HEIGHT),

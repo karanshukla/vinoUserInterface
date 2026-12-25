@@ -94,6 +94,17 @@ Retrieve the active theme palette with `theme::palette(ctx)`.
 - App logos and `file_tile::file` render on ink tiles with a white mark and fixed format accent colour, paired with distinct shapes per format (`cargo test contrast`).
 - Limit shadows to menus, popups, dialogs, and floating toasts; keep other surfaces flat with hairline dividers.
 
+#### Desktop colours
+
+An app can offer the desktop's colours in place of the palette above, off by default. On KDE that is the whole colour scheme; elsewhere it is the portal's accent over our neutrals.
+
+- Save the value when `window::desktop_group` (or `window::system_colours_row`) returns true. The row draws nothing on a desktop that gives no colours.
+- Call `theme::use_system_colours(ctx, on)` after `theme::install`. `theme::follow_desktop` then reads the colours again on focus.
+- Read every colour from `theme::palette(ctx)`, never from `DARK` or `LIGHT`, and pick hardcoded pairs by `visuals().dark_mode`.
+- The accent takes green's place. With a whole scheme it also fills the primary button, as KDE's own does. Warnings, errors, `kinds`, and logos keep our colours.
+- Colours move toward black or white as far as contrast needs. A scheme that still can't be read gives only its accent.
+- To test an app in other colours, call `theme::use_palette` with `Palette::from_scheme` or `Palette::with_accent`.
+
 ### Typography
 
 Use Inter for UI copy and JetBrains Mono exclusively for file paths and commands. Use sentence case everywhere except tags (`widgets::tag` uppercases automatically).
@@ -204,13 +215,15 @@ Call `window::drag` on bars, headers, and sidebar brand areas before interactive
 
 Every app with a window offers the desktop's title bar as a setting, off by default. Put `window::title_bar_group` last on the settings page that holds appearance or desktop options, save the value when it returns true, and open every window with `window::app_title_bar_unless(system)`. A window that can stay open while the setting changes elsewhere calls `window::follow_title_bar` when it regains focus. The group draws nothing where the desktop or `VINO_UI_TITLE_BAR` already decides.
 
+An app that also offers the desktop's colours uses `window::desktop_group`, which holds both switches (see [Desktop colours](#desktop-colours)).
+
 ## Patterns
 
 - **Apply changes immediately:** Switches apply on toggle and text fields on focus loss; avoid Save buttons.
 - **Confirm destructive actions inline:** Tint the row with `error_tint`, set `Tone::Error` help text explaining the consequence, and swap to `Button::destructive` plus `Button::ghost` Cancel. Use `confirm` only where there is no row to swap, such as a delete from a context menu.
 - **Keep app status in one place:** Show overall state in one live `chip` at the bottom of the sidebar, and per-setting state in its row.
 - **Use words before spinners:** Show a `spinner` only alongside text during genuine indeterminate waits, never alone. Use `progress` for measurable work.
-- **Follow desktop preferences:** Call `theme::install` at startup and `theme::follow_desktop` on window focus gain. Do not add an in-app theme toggle.
+- **Follow desktop preferences:** Call `theme::install` at startup and `theme::follow_desktop` on window focus gain. Do not add an in-app light or dark toggle.
 
 ## About page and app links
 

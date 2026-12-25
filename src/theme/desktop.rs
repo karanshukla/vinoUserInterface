@@ -4,7 +4,8 @@
 
 use egui::{Color32, Theme};
 
-use super::Header;
+use super::system::{TEXT, readable};
+use super::{Header, Scheme, SystemColours};
 
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
@@ -140,12 +141,14 @@ fn animations_off(reply: &str) -> bool {
     }
 }
 
-/// The desktop's theme and motion preference, applied. Call again when the
-/// window regains focus: both may have changed in the background.
+/// The desktop's theme and motion preference, applied, and its colours when
+/// [`super::use_system_colours`] is on. Call again when the window regains
+/// focus: all of them may have changed in the background.
 pub fn follow_desktop(ctx: &egui::Context) {
     if let Some(theme) = desktop_preference() {
         ctx.set_theme(theme);
     }
+    super::system::follow_colours(ctx);
     let animation_time = if reduced_motion() {
         0.0
     } else {
@@ -315,6 +318,9 @@ fn parse_kde_header(kdeglobals: &str) -> Option<KdeHeader> {
     Some(KdeHeader { active, inactive })
 }
 
+/// Breeze Light's own muted text is 3.2:1 on its title bar, so both texts are
+/// darkened or lightened as far as contrast needs (pinned by
+/// `tests::a_headers_text_is_made_readable`).
 fn header_colours(kdeglobals: &str, group: &str) -> Option<Header> {
     let (mut bg, mut text, mut muted) = (None, None, None);
     for (key, value) in ini_entries(kdeglobals, group) {
@@ -326,11 +332,106 @@ fn header_colours(kdeglobals: &str, group: &str) -> Option<Header> {
         };
         *slot = parse_rgb(value);
     }
+    let bg = bg?;
     Some(Header {
-        bg: bg?,
-        text: text?,
-        muted: muted?,
+        bg,
+        text: readable(text?, &[bg], TEXT),
+        muted: readable(muted?, &[bg], TEXT),
     })
+}
+
+/// What the desktop says about its colours: Plasma's scheme, else the accent
+/// the portal gives, as GNOME's does.
+pub(super) fn desktop_colours() -> Option<SystemColours> {
+    let scheme = || {
+        let read = |name: &str| read_kde_config(name).unwrap_or_default();
+        kde_scheme(
+            &[read("kdeglobals"), read("kdedefaults/kdeglobals")],
+            read_scheme_file,
+        )
+    };
+    let accent = || parse_accent(&read_setting("org.freedesktop.appearance", "accent-color")?);
+    on_kde()
+        .then(scheme)
+        .flatten()
+        .map(SystemColours::Scheme)
+        .or_else(|| accent().map(SystemColours::Accent))
+}
+
+/// The scheme from the first of `configs` that has one, the user's file
+/// before the global theme's defaults. Each holds the colours themselves, or
+/// only the scheme's name for `named` to find. The user's own accent goes
+/// over the scheme's (pinned by
+/// `tests::the_scheme_is_the_users_then_the_named_one_then_the_defaults`,
+/// `tests::the_users_accent_goes_over_the_schemes`).
+fn kde_scheme(configs: &[String], named: impl Fn(&str) -> Option<String>) -> Option<Scheme> {
+    let mut scheme = configs.iter().find_map(|config| {
+        parse_scheme(config).or_else(|| {
+            let name = ini_value(config, "[General]", "ColorScheme")?;
+            parse_scheme(&named(&name)?)
+        })
+    })?;
+    if let Some(accent) = configs
+        .iter()
+        .find_map(|config| ini_colour(config, "[General]", "AccentColor"))
+    {
+        scheme.accent = accent;
+    }
+    Some(scheme)
+}
+
+/// A whole scheme from `[Colors:…]` groups, as kdeglobals and `.colors` files
+/// both have them; None when any of it is missing.
+fn parse_scheme(file: &str) -> Option<Scheme> {
+    let window = |key| ini_colour(file, "[Colors:Window]", key);
+    let background = |group| ini_colour(file, group, "BackgroundNormal");
+    Some(Scheme {
+        window: window("BackgroundNormal")?,
+        view: background("[Colors:View]")?,
+        button: background("[Colors:Button]")?,
+        text: window("ForegroundNormal")?,
+        muted: window("ForegroundInactive")?,
+        accent: background("[Colors:Selection]")?,
+    })
+}
+
+fn ini_colour(file: &str, group: &str, key: &str) -> Option<Color32> {
+    parse_rgb(&ini_value(file, group, key)?)
+}
+
+/// `name`'s `.colors` file, from the first data folder that has it.
+fn read_scheme_file(name: &str) -> Option<String> {
+    if name.contains('/') {
+        return None;
+    }
+    let set = |key: &str| std::env::var_os(key).filter(|value| !value.is_empty());
+    let home = set("XDG_DATA_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| Some(std::path::Path::new(&set("HOME")?).join(".local/share")));
+    let shared = set("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    home.into_iter()
+        .chain(std::env::split_paths(&shared))
+        .find_map(|dir| {
+            std::fs::read_to_string(dir.join("color-schemes").join(format!("{name}.colors"))).ok()
+        })
+}
+
+/// The portal's accent, three parts from 0 to 1: busctl's
+/// "v (ddd) 0.2 0.5 0.9" or gdbus's "(0.2, 0.5, 0.9)". A part outside that
+/// means none is set (pinned by `tests::the_accent_reads_the_portal`).
+fn parse_accent(reply: &str) -> Option<Color32> {
+    let parts: Vec<f32> = reply
+        .split(|c: char| c.is_whitespace() || "(),".contains(c))
+        .filter_map(|part| part.parse().ok())
+        .collect();
+    let [r, g, b] = parts[..] else {
+        return None;
+    };
+    let byte = |part: f32| (part * 255.0).round() as u8;
+    [r, g, b]
+        .iter()
+        .all(|part| (0.0..=1.0).contains(part))
+        .then(|| Color32::from_rgb(byte(r), byte(g), byte(b)))
 }
 
 fn parse_rgb(value: &str) -> Option<Color32> {
@@ -508,8 +609,17 @@ ForegroundNormal=35,38,41
         let kde = parse_kde_header(KDEGLOBALS).unwrap();
         assert_eq!(kde.active.bg, Color32::from_rgb(222, 224, 226));
         assert_eq!(kde.active.text, Color32::from_rgb(35, 38, 41));
-        assert_eq!(kde.active.muted, Color32::from_rgb(112, 125, 138));
         assert_eq!(kde.inactive.bg, Color32::from_rgb(239, 240, 241));
+    }
+
+    #[test]
+    fn a_headers_text_is_made_readable() {
+        let kde = parse_kde_header(KDEGLOBALS).unwrap();
+        for header in [kde.active, kde.inactive] {
+            for text in [header.text, header.muted] {
+                assert!(crate::theme::contrast(text, header.bg) >= 4.5, "{header:?}");
+            }
+        }
     }
 
     #[test]
@@ -535,5 +645,57 @@ ForegroundNormal=35,38,41
         let ctx = egui::Context::default();
         ctx.set_theme(Theme::Dark);
         assert_eq!(header(&ctx, None, true).bg, DARK.surface);
+    }
+    fn scheme_file(window: &str) -> String {
+        format!(
+            "[Colors:Button]\nBackgroundNormal=41,44,48\n\
+             [Colors:Selection]\nBackgroundNormal=61,174,233\n\
+             [Colors:View]\nBackgroundNormal=20,22,24\n\
+             [Colors:Window]\nBackgroundNormal={window}\n\
+             ForegroundInactive=161,169,177\nForegroundNormal=252,252,252\n"
+        )
+    }
+
+    #[test]
+    fn a_scheme_is_read_whole_or_not_at_all() {
+        assert_eq!(
+            parse_scheme(&scheme_file("32,35,38")),
+            Some(crate::theme::system_tests::BREEZE_DARK)
+        );
+        assert_eq!(parse_scheme(&scheme_file("oops")), None);
+        assert_eq!(parse_scheme(KDEGLOBALS), None);
+    }
+
+    #[test]
+    fn the_scheme_is_the_users_then_the_named_one_then_the_defaults() {
+        let named = |name: &str| (name == "Mine").then(|| scheme_file("2,2,2"));
+        let window = |user: &str, defaults: &str| {
+            kde_scheme(&[user.to_owned(), defaults.to_owned()], named).map(|s| s.window.r())
+        };
+        let (whole, name) = (scheme_file("1,1,1"), "[General]\nColorScheme=Mine\n");
+        let defaults = scheme_file("3,3,3");
+        assert_eq!(window(&whole, &defaults), Some(1));
+        assert_eq!(window(name, &defaults), Some(2));
+        assert_eq!(window("", &defaults), Some(3));
+        assert_eq!(window("", name), Some(2));
+        assert_eq!(window("[General]\nColorScheme=Gone\n", ""), None);
+        assert_eq!(window("", ""), None);
+    }
+
+    #[test]
+    fn the_users_accent_goes_over_the_schemes() {
+        let user = "[General]\nAccentColor=233,61,88\n".to_owned();
+        let scheme = kde_scheme(&[user, scheme_file("1,1,1")], |_| None).unwrap();
+        assert_eq!(scheme.accent, Color32::from_rgb(233, 61, 88));
+    }
+
+    #[test]
+    fn the_accent_reads_the_portal() {
+        let blue = Some(Color32::from_rgb(51, 128, 230));
+        assert_eq!(parse_accent("v (ddd) 0.2 0.5 0.9\n"), blue);
+        assert_eq!(parse_accent(&from_gdbus("(<(0.2, 0.5, 0.9)>,)\n")), blue);
+        assert_eq!(parse_accent("v (ddd) -1 -1 -1\n"), None, "none set");
+        assert_eq!(parse_accent("v (ddd) 0.2 0.5\n"), None);
+        assert_eq!(parse_accent(""), None);
     }
 }
