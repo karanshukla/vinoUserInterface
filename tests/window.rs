@@ -5,6 +5,7 @@
 #[path = "../examples/gallery.rs"]
 mod gallery;
 
+use egui::accesskit::Role;
 use egui::{Pos2, ResizeDirection, ViewportCommand, ViewportId, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -308,4 +309,65 @@ fn corner_puts_the_buttons_in_the_window_corner() {
 fn corner_takes_no_room_in_the_headers_layout() {
     let (h, _) = header_with_corner();
     assert!(h.get_by_label("Header").rect().top() < 20.0);
+}
+
+/// The setting's group over the app's title bar, as a settings page has it.
+fn title_bar_setting(system: bool, app_title_bar: bool) -> Harness<'static, (bool, bool, bool)> {
+    let mut h = Harness::builder().with_size((600.0, 400.0)).build_ui_state(
+        |ui, (system, app_title_bar, saved): &mut (bool, bool, bool)| {
+            theme::apply(ui.ctx());
+            *saved |= window::title_bar_group(ui, system, app_title_bar);
+        },
+        (system, app_title_bar, false),
+    );
+    h.run_steps(3);
+    h
+}
+
+fn decorations(h: &Harness<'_, (bool, bool, bool)>) -> Vec<bool> {
+    h.output()
+        .viewport_output
+        .get(&ViewportId::ROOT)
+        .map(|v| {
+            v.commands
+                .iter()
+                .filter_map(|c| match c {
+                    ViewportCommand::Decorations(on) => Some(*on),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Skipped on a tiling desktop, where the group draws nothing.
+#[test]
+fn the_setting_swaps_the_title_bar_at_once_and_back() {
+    if !window::app_title_bar() {
+        return;
+    }
+    let mut h = title_bar_setting(false, true);
+    for system in [true, false] {
+        h.get_by_role_and_label(Role::Switch, "System title bar")
+            .click_accesskit();
+        let mut sent = Vec::new();
+        for _ in 0..3 {
+            h.step();
+            sent.extend(decorations(&h));
+        }
+        assert_eq!(sent, [system]);
+        assert_eq!(*h.state(), (system, !system, true));
+    }
+}
+
+#[test]
+fn a_window_already_in_line_with_the_setting_is_left_alone() {
+    let mut h = plain(600.0, |ui| {
+        let mut app_title_bar = window::app_title_bar_unless(true);
+        window::follow_title_bar(ui.ctx(), &mut app_title_bar, true);
+        assert_eq!(app_title_bar, window::app_title_bar_unless(true));
+    });
+    h.step();
+    let sent = &h.output().viewport_output[&ViewportId::ROOT].commands;
+    assert!(sent.is_empty(), "{sent:?}");
 }

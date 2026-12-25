@@ -202,6 +202,8 @@ Call `window::drag` on bars, headers, and sidebar brand areas before interactive
 
 `app_title_bar` defaults to `false` on tiling compositors (`sway`, `i3`, `Hyprland`, `niri`, `river`, `qtile`). Override with `VINO_UI_TITLE_BAR=app` or `system`. Limitations compared to system title bars: no compositor window menu, no custom button ordering, and no server-side drop shadows.
 
+Every app with a window offers the desktop's title bar as a setting, off by default. Put `window::title_bar_group` last on the settings page that holds appearance or desktop options, save the value when it returns true, and open every window with `window::app_title_bar_unless(system)`. A window that can stay open while the setting changes elsewhere calls `window::follow_title_bar` when it regains focus. The group draws nothing where the desktop or `VINO_UI_TITLE_BAR` already decides.
+
 ## Patterns
 
 - **Apply changes immediately:** Switches apply on toggle and text fields on focus loss; avoid Save buttons.

@@ -5,8 +5,9 @@
 //!
 //! The desktop's bar does things this one can't: its window menu (egui has
 //! no way to open it), its button layout setting, its shadow. So a tiling
-//! compositor, which wants no buttons at all, keeps the desktop's (none), and
-//! `VINO_UI_TITLE_BAR=system` brings the desktop's back anywhere.
+//! compositor, which wants no buttons at all, keeps the desktop's (none),
+//! [`title_bar_group`] is the setting that brings the desktop's back, and
+//! `VINO_UI_TITLE_BAR=system` does so for one run.
 //!
 //! In an app: open the window with [`viewport`], drag the header with
 //! [`drag`] before drawing into it, put [`controls`] at its right end, and
@@ -21,6 +22,7 @@ use egui::{
 
 use crate::icons;
 use crate::theme;
+use crate::widgets::{self, Row};
 
 /// A window button's square.
 pub const BUTTON: f32 = 28.0;
@@ -37,17 +39,76 @@ const GLYPH_STROKE: f32 = 1.6;
 /// Close, pressed: the destructive red this much darker.
 const CLOSE_PRESSED_DARKEN: f32 = 0.18;
 const FOCUS_RING: f32 = 2.0;
+/// The setting's name, for its row and its switch.
+const TITLE_BAR_LABEL: &str = "System title bar";
 
 /// Whether this desktop gets the app's title bar. `VINO_UI_TITLE_BAR=app` or
 /// `system` decides; otherwise every desktop but a tiling one, where windows
 /// have no title bars at all.
 pub fn app_title_bar() -> bool {
-    match std::env::var("VINO_UI_TITLE_BAR").as_deref() {
-        Ok("app") => return true,
-        Ok("system") => return false,
-        _ => {}
+    app_title_bar_unless(false)
+}
+
+/// [`app_title_bar`], unless the user's saved choice is the `system` one.
+/// `VINO_UI_TITLE_BAR` still wins over the setting.
+pub fn app_title_bar_unless(system: bool) -> bool {
+    fixed_title_bar().unwrap_or(!system)
+}
+
+/// Whose title bar it is when the setting has no say: `Some(true)` for the
+/// app's, `Some(false)` for the desktop's.
+fn fixed_title_bar() -> Option<bool> {
+    fixed_by(
+        &std::env::var("VINO_UI_TITLE_BAR").unwrap_or_default(),
+        &std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
+    )
+}
+
+fn fixed_by(forced: &str, desktops: &str) -> Option<bool> {
+    match forced {
+        "app" => Some(true),
+        "system" => Some(false),
+        _ => tiling(desktops).then_some(false),
     }
-    !tiling(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default())
+}
+
+/// Brings an open window in line with the saved `system` choice, for one
+/// changed in another window. Does nothing when it already is.
+pub fn follow_title_bar(ctx: &egui::Context, app_title_bar: &mut bool, system: bool) {
+    let wanted = app_title_bar_unless(system);
+    if wanted != *app_title_bar {
+        *app_title_bar = wanted;
+        ctx.send_viewport_cmd(ViewportCommand::Decorations(!wanted));
+    }
+}
+
+/// The settings page's Window group: a switch for the desktop's title bar in
+/// place of the app's, off by default, that changes this window at once. True
+/// when it was flipped, for the app to save `system`. Draws nothing where the
+/// setting has no say.
+pub fn title_bar_group(ui: &mut Ui, system: &mut bool, app_title_bar: &mut bool) -> bool {
+    if fixed_title_bar().is_some() {
+        return false;
+    }
+    widgets::group_label(ui, "Window");
+    widgets::group(ui, |ui| title_bar_row(ui, system, app_title_bar))
+}
+
+/// [`title_bar_group`]'s row alone, for a settings popup without groups.
+pub fn title_bar_row(ui: &mut Ui, system: &mut bool, app_title_bar: &mut bool) -> bool {
+    if fixed_title_bar().is_some() {
+        return false;
+    }
+    let mut changed = false;
+    Row::new(TITLE_BAR_LABEL)
+        .help("Use the desktop's title bar and window buttons.")
+        .show(ui, |ui, _| {
+            changed = widgets::switch(ui, system, TITLE_BAR_LABEL).changed();
+        });
+    if changed {
+        follow_title_bar(ui.ctx(), app_title_bar, *system);
+    }
+    changed
 }
 
 fn tiling(desktops: &str) -> bool {
@@ -372,5 +433,15 @@ mod tests {
         assert!(!tiling("GNOME"));
         assert!(!tiling("ubuntu:GNOME"));
         assert!(!tiling(""));
+    }
+
+    #[test]
+    fn the_setting_has_a_say_unless_the_variable_or_a_tiling_desktop_decides() {
+        assert_eq!(fixed_by("", "KDE"), None);
+        assert_eq!(fixed_by("", "ubuntu:GNOME"), None);
+        assert_eq!(fixed_by("", "sway"), Some(false));
+        assert_eq!(fixed_by("app", "sway"), Some(true));
+        assert_eq!(fixed_by("app", "KDE"), Some(true));
+        assert_eq!(fixed_by("system", "KDE"), Some(false));
     }
 }
