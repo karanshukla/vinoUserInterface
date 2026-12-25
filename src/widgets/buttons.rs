@@ -134,8 +134,8 @@ impl ButtonKind {
         match self {
             ButtonKind::Primary => ButtonStates {
                 rest: p.primary_fill,
-                hovered: p.primary_fill.lerp_to_gamma(p.bg, 0.12),
-                pressed: p.primary_fill.lerp_to_gamma(p.bg, 0.22),
+                hovered: p.primary_held(0.12),
+                pressed: p.primary_held(0.22),
                 stroke: Stroke::NONE,
                 text: p.primary_text,
                 active_text: p.primary_text,
@@ -512,4 +512,35 @@ pub fn copy_button(ui: &mut Ui, text: &str, label: &str) -> Response {
             .request_repaint_after(std::time::Duration::from_secs_f64(COPIED_FOR));
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::{DARK, LIGHT, contrast, system_tests};
+
+    #[test]
+    fn a_buttons_text_reads_at_rest_hovered_and_pressed() {
+        let ours = [("dark".to_owned(), DARK), ("light".to_owned(), LIGHT)];
+        for (name, p) in ours.into_iter().chain(system_tests::palettes()) {
+            for kind in [
+                ButtonKind::Primary,
+                ButtonKind::Tonal,
+                ButtonKind::Secondary,
+                ButtonKind::Ghost,
+                ButtonKind::Destructive,
+            ] {
+                for (hover, press) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)] {
+                    let (fill, _, text) = kind.look(&p, hover, press);
+                    for ground in [p.bg, p.surface] {
+                        let ratio = contrast(text, ground.blend(fill));
+                        assert!(
+                            ratio >= 4.5,
+                            "{name}: {kind:?} at {hover}, {press} is {ratio:.2}:1"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

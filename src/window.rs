@@ -7,7 +7,8 @@
 //! no way to open it), its button layout setting, its shadow. So a tiling
 //! compositor, which wants no buttons at all, keeps the desktop's (none),
 //! [`title_bar_group`] is the setting that brings the desktop's back, and
-//! `VINO_UI_TITLE_BAR=system` does so for one run.
+//! `VINO_UI_TITLE_BAR=system` does so for one run. [`desktop_group`] offers
+//! it with the desktop's colours.
 //!
 //! In an app: open the window with [`viewport`], drag the header with
 //! [`drag`] before drawing into it, put [`controls`] at its right end, and
@@ -21,7 +22,7 @@ use egui::{
 };
 
 use crate::icons;
-use crate::theme;
+use crate::theme::{self, SystemColours};
 use crate::widgets::{self, Row};
 
 /// A window button's square.
@@ -41,6 +42,7 @@ const CLOSE_PRESSED_DARKEN: f32 = 0.18;
 const FOCUS_RING: f32 = 2.0;
 /// The setting's name, for its row and its switch.
 const TITLE_BAR_LABEL: &str = "System title bar";
+const COLOURS_LABEL: &str = "System colors";
 
 /// Whether this desktop gets the app's title bar. `VINO_UI_TITLE_BAR=app` or
 /// `system` decides; otherwise every desktop but a tiling one, where windows
@@ -107,6 +109,44 @@ pub fn title_bar_row(ui: &mut Ui, system: &mut bool, app_title_bar: &mut bool) -
         });
     if changed {
         follow_title_bar(ui.ctx(), app_title_bar, *system);
+    }
+    changed
+}
+
+/// [`title_bar_group`] with [`system_colours_row`] in it, for an app that
+/// offers both. True when either was flipped, for the app to save them.
+pub fn desktop_group(
+    ui: &mut Ui,
+    title_bar: &mut bool,
+    app_title_bar: &mut bool,
+    colours: &mut bool,
+) -> bool {
+    if fixed_title_bar().is_some() && theme::found(ui.ctx()).is_none() {
+        return false;
+    }
+    widgets::group_label(ui, "Window");
+    widgets::group(ui, |ui| {
+        let title_bar = title_bar_row(ui, title_bar, app_title_bar);
+        let colours = system_colours_row(ui, colours);
+        title_bar || colours
+    })
+}
+
+/// A switch for the desktop's colours in place of ours, off by default, that
+/// changes this window at once. True when it was flipped, for the app to save
+/// `system`. Draws nothing on a desktop that says no colours.
+pub fn system_colours_row(ui: &mut Ui, system: &mut bool) -> bool {
+    let help = match theme::found(ui.ctx()) {
+        Some(SystemColours::Scheme(_)) => "Use the desktop's color scheme.",
+        Some(SystemColours::Accent(_)) => "Use the desktop's accent color.",
+        None => return false,
+    };
+    let mut changed = false;
+    Row::new(COLOURS_LABEL).help(help).show(ui, |ui, _| {
+        changed = widgets::switch(ui, system, COLOURS_LABEL).changed();
+    });
+    if changed {
+        theme::use_system_colours(ui.ctx(), *system);
     }
     changed
 }
@@ -443,5 +483,46 @@ mod tests {
         assert_eq!(fixed_by("app", "sway"), Some(true));
         assert_eq!(fixed_by("app", "KDE"), Some(true));
         assert_eq!(fixed_by("system", "KDE"), Some(false));
+    }
+    /// Runs `add` as a page would, on a desktop that says `colours`, and
+    /// names the switches it drew.
+    fn switches(colours: Option<SystemColours>, mut add: impl FnMut(&mut Ui)) -> Vec<String> {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        theme::apply(&ctx);
+        theme::pretend(&ctx, colours);
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| add(ui));
+        output.textures_delta.clear();
+        let tree = output.platform_output.accesskit_update.unwrap();
+        tree.nodes
+            .iter()
+            .filter(|(_, node)| node.role() == Role::Switch)
+            .filter_map(|(_, node)| node.label().map(str::to_owned))
+            .collect()
+    }
+
+    #[test]
+    fn the_colours_are_offered_only_where_the_desktop_has_some() {
+        let row = |ui: &mut Ui| {
+            system_colours_row(ui, &mut false);
+        };
+        let scheme = SystemColours::Scheme(theme::system_tests::NORDIC);
+        let accent = SystemColours::Accent(Color32::RED);
+        assert_eq!(switches(Some(scheme), row), [COLOURS_LABEL]);
+        assert_eq!(switches(Some(accent), row), [COLOURS_LABEL]);
+        assert!(switches(None, row).is_empty());
+    }
+
+    #[test]
+    fn the_group_holds_both_settings() {
+        let accent = SystemColours::Accent(Color32::RED);
+        let drawn = switches(Some(accent), |ui| {
+            desktop_group(ui, &mut false, &mut true, &mut false);
+        });
+        let mut wanted = vec![COLOURS_LABEL];
+        if fixed_title_bar().is_none() {
+            wanted.insert(0, TITLE_BAR_LABEL);
+        }
+        assert_eq!(drawn, wanted);
     }
 }

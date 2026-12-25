@@ -212,7 +212,7 @@ fn show_toast(ctx: &Context, tone: Tone, text: &str, action: Option<&str>) -> To
                             ui.painter().layout_no_wrap(
                                 label.to_owned(),
                                 FontId::new(13.5, theme::semibold()),
-                                p.inverse_accent,
+                                Color32::PLACEHOLDER,
                             )
                         });
                         let leading = if mark.is_some() { 16.0 + gap } else { 0.0 };
@@ -262,6 +262,10 @@ fn show_toast(ctx: &Context, tone: Tone, text: &str, action: Option<&str>) -> To
     outcome
 }
 
+/// How much of a toast's text colour fills a button held on it (pinned by
+/// `theme::system::tests::a_toasts_buttons_read_at_rest_and_held`).
+pub(crate) const TOAST_HELD: f32 = 0.20;
+
 fn toast_action_button(
     ui: &mut Ui,
     p: &Palette,
@@ -274,8 +278,9 @@ fn toast_action_button(
     if ui.is_rect_visible(rect) {
         let hover_t =
             theme::animate_effect(ui.ctx(), response.id.with("hover"), response.hovered());
-        let bg = if response.is_pointer_button_down_on() {
-            p.inverse_text.gamma_multiply(0.20)
+        let held = response.is_pointer_button_down_on();
+        let bg = if held {
+            p.inverse_text.gamma_multiply(TOAST_HELD)
         } else {
             lerp_color(
                 Color32::TRANSPARENT,
@@ -291,7 +296,13 @@ fn toast_action_button(
             rect.center().x - galley.size().x * 0.5,
             rect.center().y - galley.size().y * 0.5,
         );
-        ui.painter().galley(pos, galley, p.inverse_accent);
+        // The accent is too faint on the fill behind a held label.
+        let color = lerp_color(
+            p.inverse_accent,
+            p.inverse_text,
+            if held { 1.0 } else { hover_t },
+        );
+        ui.painter().galley(pos, galley, color);
         if response.has_focus() {
             ui.painter().rect_stroke(
                 rect,
@@ -314,7 +325,7 @@ fn toast_dismiss_button(ui: &mut Ui, p: &Palette) -> bool {
         let hover_t =
             theme::animate_effect(ui.ctx(), response.id.with("hover"), response.hovered());
         let bg = if response.is_pointer_button_down_on() {
-            p.inverse_text.gamma_multiply(0.22)
+            p.inverse_text.gamma_multiply(TOAST_HELD)
         } else {
             lerp_color(
                 Color32::TRANSPARENT,

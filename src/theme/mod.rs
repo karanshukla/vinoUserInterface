@@ -16,8 +16,13 @@ use egui::{
 mod desktop;
 pub mod motion;
 pub mod shape;
+mod system;
 
 pub use motion::{Spring, spring, spring_from};
+pub use system::{Scheme, use_palette, use_system_colours};
+pub(crate) use system::{SystemColours, found};
+#[cfg(test)]
+pub(crate) use system::{contrast, pretend, tests as system_tests};
 
 pub use desktop::{
     KdeHeader, TEXT_SCALE, desktop_preference, desktop_text_scale, follow_desktop, kde_header,
@@ -181,7 +186,7 @@ impl Palette {
     /// The colour of the shadow under a menu or popup, the only shadowed
     /// surface: 0·12·32 at 45 % (dark) or 16 % (light).
     pub fn shadow(&self) -> Shadow {
-        let color = if self.bg == DARK.bg {
+        let color = if system::theme_of(self.bg) == Theme::Dark {
             Color32::from_black_alpha(115)
         } else {
             Color32::from_rgba_unmultiplied(20, 20, 30, 41)
@@ -195,11 +200,28 @@ impl Palette {
     }
 }
 
+/// The colours to draw in: [`DARK`] or [`LIGHT`], or the desktop's own once
+/// [`use_system_colours`] is on.
 pub fn palette(ctx: &egui::Context) -> &'static Palette {
-    match ctx.theme() {
+    let theme = ctx.theme();
+    system::own_palette(ctx, theme).unwrap_or_else(|| ours(theme))
+}
+
+fn ours(theme: Theme) -> &'static Palette {
+    match theme {
         Theme::Dark => &DARK,
         Theme::Light => &LIGHT,
     }
+}
+
+/// Paints `theme` in `p`.
+fn dress(ctx: &egui::Context, theme: Theme, p: &Palette) {
+    let base = match theme {
+        Theme::Dark => Visuals::dark(),
+        Theme::Light => Visuals::light(),
+    };
+    ctx.set_visuals_of(theme, visuals(p, base));
+    scroll_handles(ctx, theme, p);
 }
 
 /// Inter at 500: row titles, button text.
@@ -354,21 +376,25 @@ fn widget_states(w: &mut egui::style::Widgets, p: &Palette) {
 /// Checkboxes and slider rails paint in `bg_fill` too, so they take the same
 /// grey.
 pub fn visible_scroll_handles(ctx: &egui::Context) {
-    for (theme, p) in [(Theme::Dark, &DARK), (Theme::Light, &LIGHT)] {
-        ctx.style_mut_of(theme, |style| {
-            let w = &mut style.visuals.widgets;
-            w.inactive.bg_fill = p.edge;
-            w.hovered.bg_fill = p.muted;
-            w.active.bg_fill = p.accent;
-        });
+    for theme in [Theme::Dark, Theme::Light] {
+        let p = system::own_palette(ctx, theme).unwrap_or_else(|| ours(theme));
+        scroll_handles(ctx, theme, p);
     }
+}
+
+fn scroll_handles(ctx: &egui::Context, theme: Theme, p: &Palette) {
+    ctx.style_mut_of(theme, |style| {
+        let w = &mut style.visuals.widgets;
+        w.inactive.bg_fill = p.edge;
+        w.hovered.bg_fill = p.muted;
+        w.active.bg_fill = p.accent;
+    });
 }
 
 /// Fonts, colours, sizes and spacing, without asking the desktop anything.
 pub fn apply(ctx: &egui::Context) {
     ctx.set_fonts(fonts());
-    ctx.set_visuals_of(Theme::Dark, visuals(&DARK, Visuals::dark()));
-    ctx.set_visuals_of(Theme::Light, visuals(&LIGHT, Visuals::light()));
+    use_palette(ctx, None);
     ctx.all_styles_mut(|style| {
         style
             .text_styles
@@ -395,7 +421,6 @@ pub fn apply(ctx: &egui::Context) {
             ..egui::style::ScrollStyle::solid()
         };
     });
-    visible_scroll_handles(ctx);
 }
 
 /// `apply`, then the desktop's theme and motion preference.
@@ -470,33 +495,12 @@ pub fn header(ctx: &egui::Context, kde: Option<&KdeHeader>, focused: bool) -> He
 pub(crate) mod tests {
     use super::*;
 
-    /// WCAG 2.x relative luminance of an sRGB colour.
-    fn luminance(c: Color32) -> f64 {
-        let channel = |v: u8| {
-            let v = f64::from(v) / 255.0;
-            if v <= 0.04045 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
-    }
+    pub use super::system::contrast;
 
-    pub fn contrast(a: Color32, b: Color32) -> f64 {
-        let (a, b) = (luminance(a), luminance(b));
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
-    }
-
-    /// A translucent tint as it lands on `over`.
+    /// A translucent tint as egui paints it on `over`: `Color32` keeps it
+    /// premultiplied, so its own colour isn't faded again.
     fn flatten(tint: Color32, over: Color32) -> Color32 {
-        let a = f64::from(tint.a()) / 255.0;
-        let mix = |t: u8, o: u8| (f64::from(t) * a + f64::from(o) * (1.0 - a)).round() as u8;
-        Color32::from_rgb(
-            mix(tint.r(), over.r()),
-            mix(tint.g(), over.g()),
-            mix(tint.b(), over.b()),
-        )
+        over.blend(tint)
     }
 
     #[test]
@@ -505,14 +509,20 @@ pub(crate) mod tests {
         assert!((contrast(rgb(0x777777), Color32::WHITE) - 4.48).abs() < 0.01);
     }
 
-    /// The palette and the visuals as `apply` installs them, for each theme.
-    fn installed() -> Vec<(Theme, &'static Palette, egui::Style)> {
+    /// The palette and the visuals as `apply` installs them, for each theme,
+    /// and as `use_palette` does for the desktop's colours.
+    fn installed() -> Vec<(String, Palette, egui::Style)> {
         let ctx = egui::Context::default();
         apply(&ctx);
-        [(Theme::Dark, &DARK), (Theme::Light, &LIGHT)]
+        let mut all: Vec<_> = [(Theme::Dark, DARK), (Theme::Light, LIGHT)]
             .into_iter()
-            .map(|(theme, p)| (theme, p, (*ctx.style_of(theme)).clone()))
-            .collect()
+            .map(|(theme, p)| (format!("{theme:?}"), p, (*ctx.style_of(theme)).clone()))
+            .collect();
+        for (name, p) in system_tests::palettes() {
+            use_palette(&ctx, Some(p));
+            all.push((name, p, (*ctx.global_style()).clone()));
+        }
+        all
     }
 
     /// The page, a surface and a field.
@@ -541,9 +551,9 @@ pub(crate) mod tests {
                 ("button text", w.inactive.fg_stroke.color),
                 ("noninteractive text", w.noninteractive.fg_stroke.color),
             ] {
-                for (on, bg) in plain_grounds(p).into_iter().chain(tints) {
+                for (on, bg) in plain_grounds(&p).into_iter().chain(tints) {
                     let ratio = contrast(fg, bg);
-                    assert!(ratio >= 4.5, "{theme:?}: {what} on {on} is {ratio:.2}:1");
+                    assert!(ratio >= 4.5, "{theme}: {what} on {on} is {ratio:.2}:1");
                 }
             }
         }
@@ -555,16 +565,16 @@ pub(crate) mod tests {
             let primary = contrast(p.primary_text, p.primary_fill);
             assert!(
                 primary >= 4.5,
-                "{theme:?}: primary button text is {primary:.2}:1"
+                "{theme}: primary button text is {primary:.2}:1"
             );
             let tonal = contrast(p.text, p.tonal_fill);
-            assert!(tonal >= 4.5, "{theme:?}: tonal button text is {tonal:.2}:1");
+            assert!(tonal >= 4.5, "{theme}: tonal button text is {tonal:.2}:1");
             let choice = contrast(p.muted, p.tonal_fill);
-            assert!(choice >= 4.5, "{theme:?}: a choice's text is {choice:.2}:1");
+            assert!(choice >= 4.5, "{theme}: a choice's text is {choice:.2}:1");
             let destructive = contrast(p.danger_text, p.danger);
             assert!(
                 destructive >= 4.5,
-                "{theme:?}: destructive button text is {destructive:.2}:1"
+                "{theme}: destructive button text is {destructive:.2}:1"
             );
         }
     }
@@ -581,7 +591,7 @@ pub(crate) mod tests {
                 let ratio = contrast(fg, p.inverse_surface);
                 assert!(
                     ratio >= 4.5,
-                    "{theme:?}: {what} on inverse_surface is {ratio:.2}:1"
+                    "{theme}: {what} on inverse_surface is {ratio:.2}:1"
                 );
             }
         }
@@ -602,9 +612,9 @@ pub(crate) mod tests {
                 ("text selection outline", v.selection.stroke.color),
                 ("switch on", p.on),
             ] {
-                for (on, bg) in plain_grounds(p) {
+                for (on, bg) in plain_grounds(&p) {
                     let ratio = contrast(edge, bg);
-                    assert!(ratio >= 3.0, "{theme:?}: {what} on {on} is {ratio:.2}:1");
+                    assert!(ratio >= 3.0, "{theme}: {what} on {on} is {ratio:.2}:1");
                 }
             }
         }
@@ -613,11 +623,15 @@ pub(crate) mod tests {
     #[test]
     fn a_checkbox_tick_and_a_switch_knob_have_enough_contrast() {
         for (theme, p, style) in installed() {
-            let w = &style.visuals.widgets;
-            let tick = contrast(w.inactive.fg_stroke.color, w.inactive.bg_fill);
-            assert!(tick >= 3.0, "{theme:?}: checkbox tick is {tick:.2}:1");
+            // egui's own checkbox, which no app draws: a scheme with little
+            // between its text and its page can't give both 3:1.
+            if p == DARK || p == LIGHT {
+                let w = &style.visuals.widgets;
+                let tick = contrast(w.inactive.fg_stroke.color, w.inactive.bg_fill);
+                assert!(tick >= 3.0, "{theme}: checkbox tick is {tick:.2}:1");
+            }
             let knob = contrast(p.switch_knob, p.on);
-            assert!(knob >= 3.0, "{theme:?}: switch knob is {knob:.2}:1");
+            assert!(knob >= 3.0, "{theme}: switch knob is {knob:.2}:1");
         }
     }
 
