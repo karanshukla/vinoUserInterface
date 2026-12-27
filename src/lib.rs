@@ -28,13 +28,15 @@
 //! - `overlay` (the `overlay` feature): captions and a dictation pill for a
 //!   surface over other windows, drawn without a window or a GPU.
 //!
-//! Three modules need no egui, for the tray processes, which build with
+//! Four modules need no egui, for the tray processes, which build with
 //! `default-features = false`:
 //!
 //! - [`family`]: the vinoPilot apps, their one-line blurbs and their pages
 //!   on vinopilot.ca.
 //! - [`tray`]: the icon theme name for each kind of tray menu item, so every
 //!   tray uses the same ones.
+//! - [`notes`]: a release's notes as plain lines, for the changelog on the
+//!   About page.
 //! - [`update`]: whether a newer release is out, and running the app's own
 //!   command to install it; the About page's update row draws it.
 
@@ -48,6 +50,7 @@ pub use egui;
 pub use egui_kittest;
 
 pub mod family;
+pub mod notes;
 pub mod tray;
 pub mod update;
 

@@ -9,6 +9,7 @@ use egui::Ui;
 
 use crate::a11y;
 use crate::family::{self, App};
+use crate::notes::Line;
 use crate::update::{Status, Updater};
 use crate::widgets::{self, Button, ChipKind, Row, Tone};
 
@@ -22,24 +23,27 @@ pub fn page(ui: &mut Ui, this: App, version: &str) {
 }
 
 /// [`page`], plus an Updates row under the version: "Check for updates",
-/// then "Update to vN" when a newer release is out. Nothing goes online
-/// until it's clicked. Keep the `Updater` for the window's life; this polls
+/// then "Update to vN" when a newer release is out. This goes online only
+/// when it's clicked; [`Updater::remind`] is the daily check. Keep the `Updater` for the window's life; this polls
 /// it and keeps repainting while it works.
 pub fn page_with_updates(ui: &mut Ui, updater: &mut Updater) {
     let (this, version) = (updater.app(), updater.current().to_owned());
     body(ui, this, &version, Some(updater));
 }
 
-fn body(ui: &mut Ui, this: App, version: &str, updater: Option<&mut Updater>) {
+fn body(ui: &mut Ui, this: App, version: &str, mut updater: Option<&mut Updater>) {
     let heading = format!("{} {version}", this.name());
     widgets::group(ui, |ui| {
         Row::new(&heading).help(this.blurb()).show(ui, |ui, _| {
             link(ui, family::SITE_LABEL, family::SITE);
         });
-        if let Some(updater) = updater {
+        if let Some(updater) = updater.as_deref_mut() {
             update_row(ui, updater);
         }
     });
+    if let Some(updater) = updater {
+        changelog(ui, updater);
+    }
     widgets::group_label(ui, "Other vinoPilot apps");
     widgets::group(ui, |ui| {
         for app in this.others() {
@@ -119,6 +123,79 @@ fn update_row(ui: &mut Ui, updater: &mut Updater) {
                 }
             }
         });
+}
+
+/// [`Updater::remind`] for a window, each frame and on every page: takes the
+/// answer and repaints for it too, so a newer release shows on the About nav
+/// item without a visit to the page.
+pub fn remind(ctx: &egui::Context, updater: &mut Updater, reminders: bool, install: bool) {
+    updater.remind(reminders, install);
+    if updater.poll() {
+        ctx.request_repaint();
+    }
+    if updater.busy() {
+        ctx.request_repaint_after(std::time::Duration::from_millis(200));
+    }
+}
+
+const REMIND_LABEL: &str = "Remind me about updates";
+const INSTALL_LABEL: &str = "Install updates automatically";
+
+/// The settings page's Updates group: `reminders`, off by default, and under
+/// it `install`, where `updater` can install a release with nobody there.
+/// True when either was flipped, for the app to save them; then pass both to
+/// [`Updater::remind`]. A source build has no updates to offer, and says so.
+pub fn updates_group(
+    ui: &mut Ui,
+    updater: &Updater,
+    reminders: &mut bool,
+    install: &mut bool,
+) -> bool {
+    let mut changed = false;
+    widgets::group_label(ui, "Updates");
+    widgets::group(ui, |ui| {
+        if !updater.is_release() {
+            Row::new(REMIND_LABEL)
+                .help("Not available in a build from source.")
+                .show(ui, |ui, _| {
+                    ui.add_enabled_ui(false, |ui| {
+                        widgets::switch(ui, &mut false, REMIND_LABEL);
+                    });
+                });
+            return;
+        }
+        Row::new(REMIND_LABEL)
+            .help("Checks GitHub once a day.")
+            .show(ui, |ui, _| {
+                changed |= widgets::switch(ui, reminders, REMIND_LABEL).changed();
+            });
+        if *reminders && updater.can_install_unasked() {
+            Row::new(INSTALL_LABEL)
+                .help("Installs a new version when it finds one.")
+                .show(ui, |ui, _| {
+                    changed |= widgets::switch(ui, install, INSTALL_LABEL).changed();
+                });
+        }
+    });
+    changed
+}
+
+/// What changed in the last release heard of, folded shut.
+fn changelog(ui: &mut Ui, updater: &Updater) {
+    let Some((tag, lines)) = updater.changes() else {
+        return;
+    };
+    widgets::disclosure(ui, "changelog", &format!("What's new in {tag}"), |ui| {
+        for line in &lines {
+            match line {
+                Line::Heading(text) => widgets::group_label(ui, text),
+                Line::Text(text) => ui.add(egui::Label::new(text).wrap()),
+            };
+        }
+        ui.add_space(4.0);
+        let url = format!("{}/tag/{tag}", updater.releases_url());
+        link(ui, "Open release page", &url);
+    });
 }
 
 /// A small secondary button that opens `url` in the browser.

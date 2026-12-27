@@ -15,7 +15,7 @@ Layouts target laptop displays and half-screen tiled windows. When a window narr
 
 - Rust 1.95+ and egui 0.38 (the `eframe` feature re-exports a matching `eframe`).
 - `busctl` or `gdbus` on `PATH` for desktop light/dark, text-scale, and reduced-motion detection (falls back to egui defaults at 1x scale).
-- `curl`, used only when clicking **Check for updates** on the About page.
+- `curl`, used for **Check for updates** on the About page and, if the user turns on update reminders, once a day.
 
 ## Quick start
 
@@ -108,7 +108,7 @@ cargo run --example gallery
 | `file_tile` | Format-specific file list tiles |
 | `a11y` | Accessibility helpers for headings, tabs, list boxes, live regions, and labels |
 | `window` | Client-side title bar and resize handles |
-| `about`, `update` | Shared About page and on-demand update checker/installer row |
+| `about`, `update` | Shared About page, update checker/installer row, and opt-in update reminders |
 | `overlay` (feature `overlay`) | Live captions and a dictation pill for a layer-shell surface, drawn on the CPU with no window or GPU |
 | `family`, `tray` | App catalog, website links, and symbolic tray icon names (no egui dependency) |
 

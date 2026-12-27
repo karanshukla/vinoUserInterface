@@ -1,6 +1,6 @@
 # Security
 
-vinoUserInterface is a theme and widget library. It does not write files to disk, and makes network requests only when the user explicitly clicks **Check for updates**: `curl` sends an anonymous GET request to `api.github.com/repos/<owner>/<repo>/releases/latest`. If the user installs an update, the library runs the host application's update command with `VINO_UPDATE_TAG` set; it does not download or install binaries itself.
+vinoUserInterface is a theme and widget library. It makes network requests only when the user clicks **Check for updates**, or once a day if they turn on update reminders (off by default): `curl` sends an anonymous GET request to `api.github.com/repos/<owner>/<repo>/releases/latest`. The only file it writes is `$XDG_STATE_HOME/vinopilot/<app>-update.json`: the time of the last check, the release it found with its notes, and the releases last announced and tried. If the user installs an update, or has turned on automatic updates, the library runs the host application's update command with `VINO_UPDATE_TAG` set; it does not download or install binaries itself.
 
 To follow desktop light/dark, reduced-motion, and text-scale preferences, the library reads:
 

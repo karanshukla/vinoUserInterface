@@ -35,6 +35,8 @@ struct State {
     note: String,
     muted: bool,
     updater: Updater,
+    reminders: bool,
+    auto_update: bool,
 }
 
 fn gallery(ui: &mut Ui, state: &mut State) {
@@ -172,6 +174,12 @@ fn gallery(ui: &mut Ui, state: &mut State) {
             false,
             Some("Beta"),
         );
+        about::updates_group(
+            ui,
+            &state.updater,
+            &mut state.reminders,
+            &mut state.auto_update,
+        );
         about::page_with_updates(ui, &mut state.updater);
     });
 }
@@ -200,6 +208,8 @@ fn harness(theme: Theme, width: f32) -> Harness<'static, State> {
                 updater: Updater::new(App::Search, "1.0.0")
                     .with_command(["true"])
                     .showing(Status::Available("v2".into())),
+                reminders: true,
+                auto_update: false,
             },
         )
 }
@@ -410,5 +420,51 @@ fn the_update_row_offers_the_next_step() {
                 );
             }
         }
+    }
+}
+
+/// Installing by itself is offered only with reminders on, where it needs
+/// nobody there; a source build is offered neither.
+#[test]
+fn automatic_updates_are_offered_only_where_they_can_run() {
+    let release = || Updater::new(App::Search, "1.0.0").with_command(["true"]);
+    let cases: [(&str, Updater, bool, &[bool]); 5] = [
+        ("off", release(), false, &[true]),
+        ("on", release(), true, &[true, true]),
+        (
+            "no command",
+            Updater::new(App::Search, "1.0.0"),
+            true,
+            &[true],
+        ),
+        ("password", release().asking_for_password(), true, &[true]),
+        (
+            "source build",
+            Updater::new(App::Search, "dev").with_command(["true"]),
+            true,
+            &[false],
+        ),
+    ];
+    for (case, updater, reminders, enabled) in cases {
+        let mut h = Harness::builder().with_size((820.0, 400.0)).build_ui_state(
+            |ui, s: &mut (bool, bool, bool)| {
+                if !s.0 {
+                    theme::apply(ui.ctx());
+                    s.0 = true;
+                    ui.ctx().request_repaint();
+                    return;
+                }
+                about::updates_group(ui, &updater, &mut s.1, &mut s.2);
+            },
+            (false, reminders, false),
+        );
+        h.run_steps(3);
+        let found: Vec<bool> = h
+            .root()
+            .children_recursive()
+            .filter(|n| n.accesskit_node().role() == Role::Switch)
+            .map(|n| !n.accesskit_node().is_disabled())
+            .collect();
+        assert_eq!(found, enabled, "{case}");
     }
 }

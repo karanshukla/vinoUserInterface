@@ -231,7 +231,11 @@ End window navigation with **About** (`about::TITLE`, `Icon::Info`), rendered vi
 
 - `family::App` supplies app metadata and `vinopilot.ca` links so all apps stay consistent; list other vinoPilot apps only on the About page.
 - `update::Updater::new(App::…, env!("CARGO_PKG_VERSION")).with_command([...])` runs the installer with `VINO_UPDATE_TAG` set to the release tag. Without `with_command`, the row links to the GitHub release page.
-- Update checks run only when the user clicks **Check for updates** (never on startup or in the background), stepping from **Check for updates** to **Update to vN**, then prompting to restart.
+- Nothing checks for updates in the background unless the user turns on reminders. The **Check for updates** button becomes **Update to vN**, then a prompt to restart.
+- Every app offers reminders and automatic updates on its settings page with `about::updates_group`, both off by default. Mark an updater whose command needs a password with `asking_for_password`; it then only reminds. Save the values when it returns true and call `about::remind` with them each frame.
+- An update never changes how the app was installed. Pass `dev` as the version of any build from source, even one on a release tag, and give a Flatpak its own update command.
+- Keep reminders quiet: one check a day, one notification per release (`update::Daily::first_notice`), a tag on the About nav item (`Updater::available`), and nothing at all when a background check fails. Never open a dialog or a banner for one.
+- An automatic update must not interrupt what the app is doing. Install when idle. The update command runs with `VINO_UPDATE_UNATTENDED=1`, which tells an installer to leave a running service alone where restarting it would cut off a call.
 - Non-page windows can use `family`, `update::fetch_latest`, and `update::is_newer` directly.
 
 ## Tray menus
