@@ -25,8 +25,8 @@ pub(crate) use system::{SystemColours, found};
 pub(crate) use system::{contrast, pretend, tests as system_tests};
 
 pub use desktop::{
-    KdeHeader, TEXT_SCALE, desktop_preference, desktop_text_scale, follow_desktop, kde_header,
-    reduced_motion, text_scale,
+    KdeHeader, TEXT_SCALE, ThemeMode, desktop_preference, desktop_text_scale, follow_desktop,
+    kde_header, mode, reduced_motion, text_scale, use_mode,
 };
 #[cfg(feature = "overlay")]
 pub(crate) use desktop::{forced_theme, theme_of_scheme};

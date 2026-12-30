@@ -22,7 +22,7 @@ use egui::{
 };
 
 use crate::icons;
-use crate::theme::{self, SystemColours};
+use crate::theme::{self, SystemColours, ThemeMode};
 use crate::widgets::{self, Row};
 
 /// A window button's square.
@@ -41,6 +41,7 @@ const GLYPH_STROKE: f32 = 1.6;
 const CLOSE_PRESSED_DARKEN: f32 = 0.18;
 const FOCUS_RING: f32 = 2.0;
 /// The setting's name, for its row and its switch.
+const THEME_LABEL: &str = "Theme";
 const TITLE_BAR_LABEL: &str = "System title bar";
 const COLOURS_LABEL: &str = "System colors";
 
@@ -109,6 +110,50 @@ pub fn title_bar_row(ui: &mut Ui, system: &mut bool, app_title_bar: &mut bool) -
         });
     if changed {
         follow_title_bar(ui.ctx(), app_title_bar, *system);
+    }
+    changed
+}
+
+/// The settings page's Appearance group: Light/Dark/System theme, the
+/// desktop's colours (where available), and the desktop's title bar (where
+/// not fixed). True when any of them changed, for the app to save them.
+pub fn appearance_group(
+    ui: &mut Ui,
+    mode: &mut ThemeMode,
+    title_bar: &mut bool,
+    app_title_bar: &mut bool,
+    colours: &mut bool,
+) -> bool {
+    widgets::group_label(ui, "Appearance");
+    widgets::group(ui, |ui| {
+        let theme = theme_row(ui, mode);
+        let colours = system_colours_row(ui, colours);
+        let title_bar = title_bar_row(ui, title_bar, app_title_bar);
+        theme || colours || title_bar
+    })
+}
+
+/// A segmented control for Light/Dark/System mode, System by default, that
+/// changes this window at once. True when it changed, for the app to save
+/// `mode`.
+pub fn theme_row(ui: &mut Ui, mode: &mut ThemeMode) -> bool {
+    let mut changed = false;
+    Row::new(THEME_LABEL)
+        .help("Follow the desktop, or pick light or dark.")
+        .show(ui, |ui, _| {
+            changed = widgets::segmented(
+                ui,
+                THEME_LABEL,
+                mode,
+                &[
+                    (ThemeMode::System, "System"),
+                    (ThemeMode::Light, "Light"),
+                    (ThemeMode::Dark, "Dark"),
+                ],
+            );
+        });
+    if changed {
+        theme::use_mode(ui.ctx(), *mode);
     }
     changed
 }
@@ -522,6 +567,64 @@ mod tests {
         let mut wanted = vec![COLOURS_LABEL];
         if fixed_title_bar().is_none() {
             wanted.insert(0, TITLE_BAR_LABEL);
+        }
+        assert_eq!(drawn, wanted);
+    }
+
+    #[test]
+    fn theme_mode_round_trips_and_defaults_to_system() {
+        for mode in ThemeMode::ALL {
+            assert_eq!(ThemeMode::parse(mode.as_str()), mode);
+            assert_eq!(mode.to_string().parse::<ThemeMode>().unwrap(), mode);
+        }
+        assert_eq!(ThemeMode::parse("LIGHT"), ThemeMode::Light);
+        assert_eq!(ThemeMode::parse("  dark  "), ThemeMode::Dark);
+        assert_eq!(ThemeMode::parse("unknown"), ThemeMode::System);
+        assert_eq!(ThemeMode::parse(""), ThemeMode::System);
+    }
+
+    #[test]
+    fn use_mode_switches_theme_immediately() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        assert_eq!(theme::mode(&ctx), ThemeMode::System);
+        theme::use_mode(&ctx, ThemeMode::Light);
+        assert_eq!(theme::mode(&ctx), ThemeMode::Light);
+        assert_eq!(ctx.theme(), egui::Theme::Light);
+        theme::use_mode(&ctx, ThemeMode::Dark);
+        assert_eq!(theme::mode(&ctx), ThemeMode::Dark);
+        assert_eq!(ctx.theme(), egui::Theme::Dark);
+    }
+
+    #[test]
+    fn appearance_group_offers_theme_and_desktop_switches() {
+        let accent = SystemColours::Accent(Color32::RED);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        theme::apply(&ctx);
+        theme::pretend(&ctx, Some(accent));
+        let mut mode = ThemeMode::System;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            appearance_group(ui, &mut mode, &mut false, &mut true, &mut false);
+        });
+        output.textures_delta.clear();
+        let tree = output.platform_output.accesskit_update.unwrap();
+        let radio_groups: Vec<_> = tree
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.role() == Role::RadioGroup)
+            .filter_map(|(_, node)| node.label().map(str::to_owned))
+            .collect();
+        assert_eq!(radio_groups, [THEME_LABEL]);
+        let drawn: Vec<_> = tree
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.role() == Role::Switch)
+            .filter_map(|(_, node)| node.label().map(str::to_owned))
+            .collect();
+        let mut wanted = vec![COLOURS_LABEL];
+        if fixed_title_bar().is_none() {
+            wanted.push(TITLE_BAR_LABEL);
         }
         assert_eq!(drawn, wanted);
     }

@@ -141,11 +141,102 @@ fn animations_off(reply: &str) -> bool {
     }
 }
 
+/// Whether the window follows the desktop's light/dark preference or forces
+/// one of its own.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ThemeMode {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemeMode {
+    /// All choices, in UI display order.
+    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+
+    /// The lowercase config string (`"system"`, `"light"`, or `"dark"`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+
+    /// Parses a saved config string; unknown values fall back to [`Self::System`].
+    pub fn parse(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "light" => Self::Light,
+            "dark" => Self::Dark,
+            _ => Self::System,
+        }
+    }
+
+    /// The short label shown in a segmented control.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::Light => "Light",
+            Self::Dark => "Dark",
+        }
+    }
+
+    pub(crate) fn forced(self) -> Option<Theme> {
+        match self {
+            Self::System => None,
+            Self::Light => Some(Theme::Light),
+            Self::Dark => Some(Theme::Dark),
+        }
+    }
+}
+
+impl std::fmt::Display for ThemeMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::str::FromStr for ThemeMode {
+    type Err = std::convert::Infallible;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(Self::parse(s))
+    }
+}
+
+fn mode_id() -> egui::Id {
+    egui::Id::unique("vino-theme-mode")
+}
+
+/// The window's saved light/dark/system mode (default [`ThemeMode::System`]).
+pub fn mode(ctx: &egui::Context) -> ThemeMode {
+    ctx.data(|data| data.get_temp(mode_id()))
+        .unwrap_or_default()
+}
+
+/// Sets whether the window follows the desktop's light/dark preference or
+/// forces light or dark. Call after [`super::install`], and before
+/// [`follow_desktop`] when the setting may have changed in another window.
+/// Only a change does anything.
+pub fn use_mode(ctx: &egui::Context, next: ThemeMode) {
+    if mode(ctx) != next {
+        ctx.data_mut(|data| data.insert_temp(mode_id(), next));
+        follow_desktop(ctx);
+    }
+}
+
+/// The effective forced theme: `VINO_UI_THEME` wins over the app setting so
+/// screenshots and tests stay deterministic.
+pub(crate) fn effective_forced_theme(ctx: &egui::Context) -> Option<Theme> {
+    forced_theme().or_else(|| mode(ctx).forced())
+}
+
 /// The desktop's theme and motion preference, applied, and its colours when
 /// [`super::use_system_colours`] is on. Call again when the window regains
 /// focus: all of them may have changed in the background.
 pub fn follow_desktop(ctx: &egui::Context) {
-    if let Some(theme) = desktop_preference() {
+    if let Some(theme) = effective_forced_theme(ctx).or_else(desktop_preference) {
         ctx.set_theme(theme);
     }
     super::system::follow_colours(ctx);

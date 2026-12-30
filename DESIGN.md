@@ -94,13 +94,14 @@ Retrieve the active theme palette with `theme::palette(ctx)`.
 - App logos and `file_tile::file` render on ink tiles with a white mark and fixed format accent colour, paired with distinct shapes per format (`cargo test contrast`).
 - Limit shadows to menus, popups, dialogs, and floating toasts; keep other surfaces flat with hairline dividers.
 
-#### Desktop colours
+#### Theme mode and desktop colours
 
-An app can offer the desktop's colours in place of the palette above, off by default. On KDE that is the whole colour scheme; elsewhere it is the portal's accent over our neutrals.
+Apps offer a light/dark/system selector (`ThemeMode::System` by default) and the desktop's colours (off by default). On KDE that is the whole colour scheme; elsewhere it is the portal's accent over our neutrals.
 
-- Save the value when `window::desktop_group` (or `window::system_colours_row`) returns true. The row draws nothing on a desktop that gives no colours.
-- Call `theme::use_system_colours(ctx, on)` after `theme::install`. `theme::follow_desktop` then reads the colours again on focus.
+- Save the values when `window::appearance_group` (or `window::theme_row` / `window::system_colours_row`) returns true. The system colours row draws nothing on a desktop that gives no colours, and the system title bar row draws nothing when the desktop fixes decorations.
+- Call `theme::use_mode(ctx, mode)` and `theme::use_system_colours(ctx, on)` after `theme::install`. `theme::follow_desktop` then respects the mode and reads desktop colours again on focus.
 - Read every colour from `theme::palette(ctx)`, never from `DARK` or `LIGHT`, and pick hardcoded pairs by `visuals().dark_mode`.
+- `System colors` works independently of `Theme`: when the chosen mode matches the desktop scheme, the full scheme is used; when overridden to the opposite polarity, the desktop's accent is applied over our light or dark palette.
 - The accent takes green's place. With a whole scheme it also fills the primary button, as KDE's own does. Warnings, errors, `kinds`, and logos keep our colours.
 - Colours move toward black or white as far as contrast needs. A scheme that still can't be read gives only its accent.
 - To test an app in other colours, call `theme::use_palette` with `Palette::from_scheme` or `Palette::with_accent`.

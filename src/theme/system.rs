@@ -5,7 +5,7 @@
 
 use egui::{Color32, Context, Id, Theme};
 
-use super::desktop::{desktop_colours, desktop_preference, follow_desktop, forced_theme};
+use super::desktop::{desktop_colours, desktop_preference, effective_forced_theme, follow_desktop};
 use super::{DARK, LIGHT, Palette, dress, ours};
 
 /// Text (WCAG 1.4.3) and control edges (1.4.11).
@@ -326,7 +326,12 @@ pub fn use_system_colours(ctx: &Context, on: bool) {
 /// are wanted, ours back when they aren't.
 pub(super) fn follow_colours(ctx: &Context) {
     let colours = wanted(ctx).then(|| read(ctx)).flatten();
-    show(ctx, colours, forced_theme(), desktop_preference);
+    show(
+        ctx,
+        colours,
+        effective_forced_theme(ctx),
+        desktop_preference,
+    );
 }
 
 fn show(
