@@ -2,7 +2,7 @@
 
 use egui::{FontId, Id, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, vec2};
 
-use super::{CONTROL_HEIGHT, paint_focus_ring, palette};
+use super::{CONTROL_HEIGHT, faded, paint_focus_ring, palette};
 use crate::a11y;
 use crate::icons::{self, Icon};
 use crate::theme::shape;
@@ -187,8 +187,9 @@ pub fn search_field(
     width: f32,
 ) -> Response {
     let p = palette(ui);
+    let enabled = ui.is_enabled();
     let id = ui.scope_id().with(("search-field", name));
-    let focused = ui.memory(|m| m.has_focus(id));
+    let focused = enabled && ui.memory(|m| m.has_focus(id));
     let mut cleared = false;
     if focused
         && !text.is_empty()
@@ -200,14 +201,14 @@ pub fn search_field(
     let stroke = if focused {
         Stroke::new(2.0_f32, p.accent)
     } else {
-        Stroke::new(1.0_f32, p.edge)
+        Stroke::new(1.0_f32, faded(p.edge, enabled))
     };
     // A Frame adds its stroke outside the margin, so the stroke's width comes
     // off the margin and the height (pinned by
     // `widgets::tests::a_search_field_stays_put_when_its_ring_thickens`).
     let ring = stroke.width as i8;
     let frame = egui::Frame::new()
-        .fill(p.field)
+        .fill(faded(p.field, enabled))
         .stroke(stroke)
         .corner_radius(shape::full(SEARCH_HEIGHT))
         .inner_margin(egui::Margin::symmetric(SEARCH_PADDING - ring, 0));
@@ -219,7 +220,7 @@ pub fn search_field(
             ui.set_height(SEARCH_HEIGHT - 2.0 * stroke.width);
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
-                icons::icon(ui, Icon::Search, 16.0, p.muted);
+                icons::icon(ui, Icon::Search, 16.0, faded(p.muted, enabled));
                 let show_clear = !text.is_empty();
                 let edit_w = if show_clear {
                     (inner_w - 16.0 - 10.0 - CLEAR_BUTTON_SIZE - 10.0).max(40.0)
@@ -278,16 +279,23 @@ fn take_escape(ui: &Ui, id: egui::Id) {
 /// rest and brightening on hover.
 fn clear_button(ui: &mut Ui) -> Response {
     let p = palette(ui);
+    let enabled = ui.is_enabled();
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
     let (rect, response) =
-        ui.allocate_exact_size(vec2(CLEAR_BUTTON_SIZE, CLEAR_BUTTON_SIZE), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Clear search"));
+        ui.allocate_exact_size(vec2(CLEAR_BUTTON_SIZE, CLEAR_BUTTON_SIZE), sense);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, "Clear search"));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         let round = shape::full(CLEAR_BUTTON_SIZE);
-        if response.hovered() {
+        let hovered = enabled && response.hovered();
+        if hovered {
             painter.rect_filled(rect, round, p.pressed);
         }
-        let color = if response.hovered() { p.text } else { p.muted };
+        let color = faded(if hovered { p.text } else { p.muted }, enabled);
         let mark = Rect::from_center_size(rect.center(), vec2(14.0, 14.0));
         icons::paint(painter, mark, Icon::Close, color);
         if response.has_focus() {

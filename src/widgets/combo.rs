@@ -8,7 +8,7 @@ use egui::{
     Response, Ui, pos2, vec2,
 };
 
-use super::{paint_chevron, palette};
+use super::{faded, paint_chevron, palette};
 use crate::theme;
 
 /// The chevron a combo box shows, in the muted colour, pointing up while its
@@ -17,7 +17,13 @@ pub fn combo_chevron(ui: &Ui, rect: Rect, _visuals: &egui::style::WidgetVisuals,
     let id = ui.unique_id().with("combo-chevron");
     let open_t = theme::animate_spatial(ui.ctx(), id, open);
     let angle = open_t * std::f32::consts::PI;
-    paint_chevron(ui.painter(), rect.center(), 7.5, angle, palette(ui).muted);
+    paint_chevron(
+        ui.painter(),
+        rect.center(),
+        7.5,
+        angle,
+        faded(palette(ui).muted, ui.is_enabled()),
+    );
 }
 
 /// How long after the last keystroke before typing starts a new prefix

@@ -19,8 +19,8 @@ pub mod shape;
 mod system;
 
 pub use motion::{Spring, spring, spring_from};
+pub(crate) use system::{EDGE, SystemColours, TINT_HOVER, found, ink, readable};
 pub use system::{Scheme, use_palette, use_system_colours};
-pub(crate) use system::{SystemColours, found};
 #[cfg(test)]
 pub(crate) use system::{contrast, pretend, tests as system_tests};
 
@@ -118,7 +118,7 @@ pub const DARK: Palette = Palette {
     pressed: rgb(0x2b2d31),
     rule: rgb(0x26282c),
     rule_strong: rgb(0x3a3d43),
-    edge: rgb(0x6e727a),
+    edge: rgb(0x73777f),
     text: rgb(0xe8e9ec),
     muted: rgb(0x9ea2aa),
     accent: rgb(0x6fd496),
@@ -151,7 +151,7 @@ pub const LIGHT: Palette = Palette {
     pressed: rgb(0xe5e7ea),
     rule: rgb(0xe5e7eb),
     rule_strong: rgb(0xcdd0d5),
-    edge: rgb(0x858a92),
+    edge: rgb(0x7e838b),
     text: rgb(0x17181a),
     muted: rgb(0x5b5f67),
     accent: rgb(0x166f44),
@@ -319,6 +319,7 @@ fn visuals(p: &Palette, base: Visuals) -> Visuals {
     v.faint_bg_color = p.field;
     v.code.bg_color = p.field;
     v.hyperlink_color = p.accent;
+    v.weak_text_color = Some(p.muted);
     v.warn_fg_color = p.warn;
     v.error_fg_color = p.error;
     v.selection.bg_fill = p.tint;
@@ -545,6 +546,7 @@ pub(crate) mod tests {
             for (what, fg) in [
                 ("text", p.text),
                 ("muted", p.muted),
+                ("hint text", v.weak_text_color()),
                 ("link", v.hyperlink_color),
                 ("warning", v.warn_fg_color),
                 ("error", v.error_fg_color),
@@ -598,7 +600,8 @@ pub(crate) mod tests {
     }
 
     /// 3:1 for the edges that make a control findable (WCAG 1.4.11), on the
-    /// page, a surface and a field.
+    /// page, a surface and a field, and `edge` on `pressed` (off-state switch
+    /// knob and slider stop dot).
     #[test]
     fn control_edges_have_enough_contrast() {
         for (theme, p, style) in installed() {
@@ -617,6 +620,11 @@ pub(crate) mod tests {
                     assert!(ratio >= 3.0, "{theme}: {what} on {on} is {ratio:.2}:1");
                 }
             }
+            let off_knob = contrast(p.edge, p.pressed);
+            assert!(
+                off_knob >= 3.0,
+                "{theme}: edge on pressed (switch off knob / slider stop) is {off_knob:.2}:1"
+            );
         }
     }
 

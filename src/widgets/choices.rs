@@ -568,6 +568,8 @@ fn paint_group_button(ui: &Ui, buttons: &[GroupButton], i: usize, wraps: bool) {
     };
     let off_fill = lerp_color(p.tonal_fill, p.rule_strong, hover_t * 0.5);
     let off_text = lerp_color(p.muted, p.text, hover_t);
+    let lit = hover_t.max(*press);
+    let on_tint = lerp_color(p.tint, p.tint.gamma_multiply(theme::TINT_HOVER), lit);
     let painter = ui.painter();
     painter.rect_filled(
         rect,
@@ -577,7 +579,7 @@ fn paint_group_button(ui: &Ui, buttons: &[GroupButton], i: usize, wraps: bool) {
     painter.rect_filled(
         rect,
         radius,
-        faded(p.tint.gamma_multiply(select_t.clamp(0.0, 1.0)), enabled),
+        faded(on_tint.gamma_multiply(select_t.clamp(0.0, 1.0)), enabled),
     );
     painter.galley(
         rect.center() - galley.size() / 2.0,
@@ -640,7 +642,12 @@ pub fn toggle_chip(ui: &mut Ui, on: &mut bool, label: &str, count: Option<usize>
     let radius = shape::morph(rest_r, CHIP_PRESSED_RADIUS, press_t, CHIP_HEIGHT);
     let painter = ui.painter();
     let (fill, stroke, color, count_color) = if is_on {
-        (p.tint, Stroke::NONE, p.accent, p.accent)
+        let fill = lerp_color(
+            p.tint,
+            p.tint.gamma_multiply(theme::TINT_HOVER),
+            hover_t.max(press_t),
+        );
+        (fill, Stroke::NONE, p.accent, p.accent)
     } else {
         let fill = lerp_color(Color32::TRANSPARENT, p.field, hover_t);
         let stroke_color = lerp_color(p.rule_strong, p.edge, hover_t);
@@ -656,7 +663,7 @@ pub fn toggle_chip(ui: &mut Ui, on: &mut bool, label: &str, count: Option<usize>
         rect,
         radius,
         faded(fill, enabled),
-        stroke,
+        Stroke::new(stroke.width, faded(stroke.color, enabled)),
         StrokeKind::Inside,
     );
     let mut x = rect.left() + 12.0;

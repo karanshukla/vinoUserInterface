@@ -13,7 +13,7 @@ use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Response, Sense, Shape,
 use crate::logo::{self, GREEN, WHITE};
 use crate::{a11y, icons, theme};
 
-const RED: Color32 = Color32::from_rgb(0xe5, 0x48, 0x4d);
+const RED: Color32 = Color32::from_rgb(0xd6, 0x36, 0x3c);
 const BLUE: Color32 = Color32::from_rgb(0x6c, 0xa8, 0xff);
 const ORANGE: Color32 = Color32::from_rgb(0xf5, 0xa0, 0x4a);
 const PURPLE: Color32 = Color32::from_rgb(0xb9, 0x97, 0xff);
@@ -287,7 +287,7 @@ mod tests {
     #[test]
     fn the_pdf_text_has_enough_contrast_on_its_band() {
         let band = contrast(WHITE, Format::Pdf.accent());
-        assert!(band >= 3.0, "PDF on its band is {band:.2}:1");
+        assert!(band >= 4.5, "PDF on its band is {band:.2}:1");
     }
 
     #[test]

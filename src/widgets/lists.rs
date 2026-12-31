@@ -253,12 +253,7 @@ pub fn swatch(ui: &mut Ui, color: Color32, selected: bool, name: &str) -> Respon
             StrokeKind::Inside,
         );
         if selected {
-            let bright = color.intensity() > 0.5;
-            let ink = if bright {
-                Color32::BLACK
-            } else {
-                Color32::WHITE
-            };
+            let ink = theme::ink(color);
             let tick = Rect::from_center_size(rect.center(), Vec2::splat(16.0));
             icons::paint(painter, tick, Icon::Check, faded(ink, enabled));
             let ring = Stroke::new(2.0_f32, faded(p.accent, enabled));
