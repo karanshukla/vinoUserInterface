@@ -7,8 +7,8 @@ use egui::{
 };
 
 use super::{
-    ICON, NAV_ICON_CENTRE, NAV_TEXT, TAG_PAD, Tone, lerp_color, paint_focus_ring, palette, small,
-    tag, weight,
+    ICON, NAV_ICON_CENTRE, NAV_TEXT, TAG_PAD, Tone, faded, lerp_color, paint_focus_ring, palette,
+    small, tag, weight,
 };
 use crate::a11y;
 use crate::icons::{self, Icon};
@@ -145,10 +145,11 @@ pub fn tab(
     let lit_t = theme::animate_effect(ui.ctx(), response.id.with("lit"), lit);
     let active_t = theme::animate_spatial(ui.ctx(), response.id.with("active"), active);
     let color = if !enabled {
-        colors.muted.gamma_multiply(0.5)
+        faded(colors.muted, false)
     } else {
         lerp_color(colors.muted, colors.text, lit_t)
     };
+    let accent = theme::readable(p.accent, &[colors.bg], theme::EDGE);
     let painter = ui.painter();
     painter.galley(rect.left_top() + vec2(0.0, 5.0), galley, color);
     if active_t > 0.01 {
@@ -162,10 +163,15 @@ pub fn tab(
             sw: 0,
             se: 0,
         };
-        painter.rect_filled(line, top, p.accent);
+        painter.rect_filled(line, top, accent);
     }
     if response.has_focus() {
-        paint_focus_ring(painter, rect.expand2(vec2(6.0, 0.0)), shape::SMALL, p);
+        painter.rect_stroke(
+            rect.expand2(vec2(6.0, 0.0)),
+            shape::SMALL,
+            Stroke::new(2.0_f32, accent),
+            egui::StrokeKind::Inside,
+        );
     }
     let mut response = response;
     if !enabled {

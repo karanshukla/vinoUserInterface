@@ -10,7 +10,9 @@ use super::{DARK, LIGHT, Palette, dress, ours};
 
 /// Text (WCAG 1.4.3) and control edges (1.4.11).
 pub(super) const TEXT: f64 = 4.5;
-const EDGE: f64 = 3.0;
+pub(crate) const EDGE: f64 = 3.0;
+/// How much a tinted control's fill deepens on hover or press.
+pub(crate) const TINT_HOVER: f32 = 1.35;
 /// A toast's fill against the page, so that its own text and buttons have
 /// room to stand out on it.
 const TOAST: f64 = 7.0;
@@ -80,7 +82,7 @@ pub fn contrast(a: Color32, b: Color32) -> f64 {
 }
 
 /// Black or white, whichever reads better on `on`: 4.5:1 or more on anything.
-fn ink(on: Color32) -> Color32 {
+pub(crate) fn ink(on: Color32) -> Color32 {
     if contrast(on, Color32::WHITE) > contrast(on, Color32::BLACK) {
         Color32::WHITE
     } else {
@@ -106,7 +108,7 @@ fn moved(color: Color32, toward: Color32, grounds: &[Color32], ratio: f64) -> Co
 }
 
 /// [`moved`] toward black or white, whichever reads on `grounds`.
-pub(super) fn readable(color: Color32, grounds: &[Color32], ratio: f64) -> Color32 {
+pub(crate) fn readable(color: Color32, grounds: &[Color32], ratio: f64) -> Color32 {
     moved(color, ink(grounds[0]), grounds, ratio)
 }
 
@@ -126,6 +128,16 @@ impl Palette {
             under.extend(tints.map(|tint| ground.blend(tint)));
         }
         under
+    }
+
+    /// A hovered or pressed active toggle/chip/button-group, which draws
+    /// `accent` over `tint * TINT_HOVER`.
+    fn under_tint_hover(&self) -> [Color32; 2] {
+        let tint_hovered = self.tint.gamma_multiply(TINT_HOVER);
+        [
+            self.bg.blend(tint_hovered),
+            self.surface.blend(tint_hovered),
+        ]
     }
 
     /// A toast behind a button held on it.
@@ -173,7 +185,8 @@ impl Palette {
     pub fn with_accent(theme: Theme, accent: Color32) -> Palette {
         let mut p = *ours(theme);
         p.take_accent(theme, accent);
-        p.accent = readable(p.accent, &p.under_text(), TEXT);
+        let under = [p.under_text(), p.under_tint_hover().to_vec()].concat();
+        p.accent = readable(p.accent, &under, TEXT);
         p
     }
 
@@ -234,7 +247,11 @@ impl Palette {
         let under = p.under_text();
         p.text = readable(text, &[&under[..], &p.under_strong_text()].concat(), TEXT);
         p.muted = readable(scheme.muted, &under, TEXT);
-        p.accent = readable(p.accent, &under, TEXT);
+        p.accent = readable(
+            p.accent,
+            &[&under[..], &p.under_tint_hover()].concat(),
+            TEXT,
+        );
         p.warn = readable(p.warn, &under, TEXT);
         p.error = readable(p.error, &under, TEXT);
         p.is_readable().then_some(p)
@@ -251,6 +268,7 @@ impl Palette {
             &self.under_text(),
             TEXT,
         ) && reach(&[self.text], &self.under_strong_text(), TEXT)
+            && reach(&[self.accent], &self.under_tint_hover(), TEXT)
             && reach(&[self.edge, self.on], &self.grounds(), EDGE)
             && reach(&self.kinds, &self.grounds(), EDGE)
             && reach(&[self.inverse_accent], &[self.inverse_surface], TEXT)

@@ -305,7 +305,11 @@ impl Button {
 
     fn look(&self, p: &Palette, hover_t: f32, press_t: f32) -> (Color32, Stroke, Color32) {
         if self.on == Some(true) {
-            let fill = lerp_color(p.tint, p.tint.gamma_multiply(1.5), hover_t.max(press_t));
+            let fill = lerp_color(
+                p.tint,
+                p.tint.gamma_multiply(theme::TINT_HOVER),
+                hover_t.max(press_t),
+            );
             return (fill, Stroke::NONE, p.accent);
         }
         self.kind.look(p, hover_t, press_t)
@@ -539,6 +543,18 @@ mod tests {
                             "{name}: {kind:?} at {hover}, {press} is {ratio:.2}:1"
                         );
                     }
+                }
+            }
+            let mut toggle = Button::ghost("");
+            toggle.on = Some(true);
+            for (hover, press) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)] {
+                let (fill, _, text) = toggle.look(&p, hover, press);
+                for ground in [p.bg, p.surface] {
+                    let ratio = contrast(text, ground.blend(fill));
+                    assert!(
+                        ratio >= 4.5,
+                        "{name}: active toggle_button at {hover}, {press} is {ratio:.2}:1"
+                    );
                 }
             }
         }
